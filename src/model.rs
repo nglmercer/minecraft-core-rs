@@ -11,9 +11,26 @@ use crate::error::{Error, Result};
 ///
 /// Deliberately not an enum: third-party providers can be registered with
 /// their own identifiers.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(transparent)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Deserialize)]
+#[serde(try_from = "String")]
 pub struct ProviderId(Cow<'static, str>);
+
+impl TryFrom<String> for ProviderId {
+    type Error = Error;
+
+    fn try_from(value: String) -> Result<Self> {
+        ProviderId::new(value)
+    }
+}
+
+impl Serialize for ProviderId {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
 
 impl ProviderId {
     /// PaperMC's `paper` project.
@@ -75,9 +92,26 @@ impl PartialEq<str> for ProviderId {
 }
 
 /// A Minecraft game version such as `1.21.8`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(transparent)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Deserialize)]
+#[serde(try_from = "String")]
 pub struct MinecraftVersion(String);
+
+impl TryFrom<String> for MinecraftVersion {
+    type Error = Error;
+
+    fn try_from(value: String) -> Result<Self> {
+        MinecraftVersion::new(value)
+    }
+}
+
+impl Serialize for MinecraftVersion {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
 
 impl MinecraftVersion {
     /// Creates a version, rejecting empty or whitespace-containing values.
@@ -120,9 +154,26 @@ impl fmt::Display for MinecraftVersion {
 }
 
 /// Provider-specific build identifier (a build number, a loader version, ...).
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(transparent)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Deserialize)]
+#[serde(try_from = "String")]
 pub struct BuildId(String);
+
+impl TryFrom<String> for BuildId {
+    type Error = Error;
+
+    fn try_from(value: String) -> Result<Self> {
+        BuildId::new(value)
+    }
+}
+
+impl Serialize for BuildId {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
 
 impl BuildId {
     /// Creates a build identifier, rejecting empty values.
@@ -178,6 +229,7 @@ impl fmt::Display for HashAlgorithm {
 
 /// A digest together with the algorithm that produced it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "RawArtifactHash")]
 pub struct ArtifactHash {
     /// Algorithm used.
     pub algorithm: HashAlgorithm,
@@ -204,6 +256,22 @@ impl ArtifactHash {
             });
         }
         Ok(ArtifactHash { algorithm, value })
+    }
+}
+
+/// Wire form of [`ArtifactHash`], routed through the validating constructor so
+/// deserialization cannot produce a digest the constructor would reject.
+#[derive(Deserialize)]
+struct RawArtifactHash {
+    algorithm: HashAlgorithm,
+    value: String,
+}
+
+impl TryFrom<RawArtifactHash> for ArtifactHash {
+    type Error = Error;
+
+    fn try_from(raw: RawArtifactHash) -> Result<Self> {
+        ArtifactHash::new(raw.algorithm, raw.value)
     }
 }
 
@@ -249,7 +317,14 @@ pub struct Build {
     pub build_id: BuildId,
     /// Downloadable artifact.
     pub artifact: Artifact,
-    /// Publication timestamp as reported upstream (RFC 3339), when available.
+    /// Publication timestamp exactly as the provider reports it, when
+    /// available.
+    ///
+    /// The representation is **provider-defined and not normalized**: Mojang,
+    /// PaperMC and GitHub report RFC 3339, while Purpur and Mohist report
+    /// epoch milliseconds rendered as a decimal string. Do not parse this
+    /// without checking which provider produced the build. A typed timestamp
+    /// is planned before 1.0.
     pub published_at: Option<String>,
 }
 
@@ -286,6 +361,8 @@ pub struct DownloadResult {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::expect_used)] // tests assert on invariants
+
     use super::*;
 
     #[test]
@@ -332,6 +409,27 @@ mod tests {
         // Not hexadecimal.
         assert!(ArtifactHash::new(HashAlgorithm::Md5, "z".repeat(32)).is_err());
         Ok(())
+    }
+
+    #[test]
+    fn serde_cannot_bypass_domain_invariants() {
+        assert!(serde_json::from_str::<ProviderId>("\"two words\"").is_err());
+        assert!(serde_json::from_str::<ProviderId>("\"\"").is_err());
+        assert!(serde_json::from_str::<MinecraftVersion>("\"\"").is_err());
+        assert!(serde_json::from_str::<BuildId>("\"   \"").is_err());
+        assert!(
+            serde_json::from_str::<ArtifactHash>(r#"{"algorithm":"sha1","value":"nothex"}"#)
+                .is_err()
+        );
+
+        // Valid values still round-trip.
+        let id: ProviderId = serde_json::from_str("\"paper\"").expect("valid id");
+        assert_eq!(id, ProviderId::PAPER);
+        let hash: ArtifactHash = serde_json::from_str(
+            r#"{"algorithm":"sha1","value":"0123456789ABCDEF0123456789abcdef01234567"}"#,
+        )
+        .expect("valid hash");
+        assert_eq!(hash.value, "0123456789abcdef0123456789abcdef01234567");
     }
 
     #[test]

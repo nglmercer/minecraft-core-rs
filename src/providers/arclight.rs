@@ -113,14 +113,11 @@ impl ArclightProvider {
             let releases: Vec<Release> = match get_json(ctx.http(), &url).await {
                 Ok(releases) => releases,
                 // GitHub answers 403 (or 429) when the anonymous rate limit is
-                // exhausted. Surface that instead of pretending there are no
-                // releases.
-                Err(Error::Api { status, url, body }) if status == 403 || status == 429 => {
-                    if all.is_empty() {
-                        return Err(Error::Api { status, url, body });
-                    }
-                    break;
-                }
+                // exhausted. Always surface that: returning the pages we did
+                // get would silently hide releases, which downstream turns
+                // into a false `UnsupportedVersion` for older versions.
+                Err(error @ Error::Api { status: 403, .. })
+                | Err(error @ Error::Api { status: 429, .. }) => return Err(error),
                 Err(Error::Api { status: 404, .. }) => break,
                 Err(other) => return Err(other),
             };

@@ -162,6 +162,82 @@ async fn custom_providers_can_be_registered() -> Result<(), Error> {
     Ok(())
 }
 
+/// A provider with non-numeric build ids that honours the ordering contract
+/// documented on `Provider::builds` (oldest first).
+#[derive(Debug)]
+struct TaggedProvider {
+    /// Returned as-is by `builds()`.
+    tags: Vec<&'static str>,
+}
+
+#[async_trait]
+impl Provider for TaggedProvider {
+    fn id(&self) -> ProviderId {
+        ProviderId::from_static("tagged")
+    }
+
+    async fn versions(&self, _ctx: &ProviderContext) -> Result<Vec<MinecraftVersion>, Error> {
+        Ok(vec![MinecraftVersion::new("1.21.8")?])
+    }
+
+    async fn builds(
+        &self,
+        _ctx: &ProviderContext,
+        version: &MinecraftVersion,
+    ) -> Result<Vec<Build>, Error> {
+        self.tags
+            .iter()
+            .map(|tag| {
+                Ok(Build {
+                    provider: self.id(),
+                    version: version.clone(),
+                    build_id: BuildId::new(*tag)?,
+                    artifact: Artifact {
+                        name: format!("tagged-{tag}.jar"),
+                        url: format!("https://example.invalid/{tag}.jar"),
+                        hash: None,
+                        size: None,
+                        kind: ArtifactKind::Binary,
+                    },
+                    published_at: None,
+                })
+            })
+            .collect()
+    }
+}
+
+async fn latest_tag(tags: Vec<&'static str>) -> Result<String, Error> {
+    let client = MinecraftClient::builder()
+        .http_client(Arc::new(MockHttpClient::new()))
+        .provider(Arc::new(TaggedProvider { tags }))
+        .build()?;
+    Ok(client
+        .latest_build("tagged", "1.21.8")
+        .await?
+        .build_id
+        .to_string())
+}
+
+#[tokio::test]
+async fn non_numeric_build_ids_follow_the_documented_ordering_contract() -> Result<(), Error> {
+    // Contract honoured (oldest first): the last build is the newest.
+    assert_eq!(latest_tag(vec!["v1", "v2", "v3"]).await?, "v3");
+    // A single build is unambiguous.
+    assert_eq!(latest_tag(vec!["only"]).await?, "only");
+    // Contract violated (newest first): `latest_build` returns the provider's
+    // last element, which is why `Provider::builds` requires oldest-first.
+    // This asserts the documented consequence, not desirable behaviour.
+    assert_eq!(latest_tag(vec!["v3", "v2", "v1"]).await?, "v1");
+    Ok(())
+}
+
+#[tokio::test]
+async fn numeric_build_ids_are_sorted_regardless_of_provider_order() -> Result<(), Error> {
+    // Numeric ids are ordered by the client, so provider order is irrelevant.
+    assert_eq!(latest_tag(vec!["30", "10", "20"]).await?, "30");
+    Ok(())
+}
+
 #[tokio::test]
 async fn an_empty_registry_knows_no_providers() -> Result<(), Error> {
     let client = MinecraftClient::builder()

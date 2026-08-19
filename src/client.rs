@@ -49,7 +49,10 @@ impl MinecraftClient {
     /// Ordering rule: numeric build identifiers sort ascending; non-numeric
     /// identifiers keep the order the provider returned them in and sort after
     /// numeric ones. This is applied once here so providers never re-implement
-    /// it.
+    /// it, and it is why [`Provider::builds`] is contractually required to
+    /// return builds oldest first.
+    ///
+    /// [`Provider::builds`]: crate::providers::Provider::builds
     pub async fn builds(&self, provider: &str, version: &str) -> Result<Vec<Build>> {
         let version = MinecraftVersion::new(version)?;
         let mut builds = self
@@ -75,6 +78,12 @@ impl MinecraftClient {
     }
 
     /// Fetches the newest build of `version`.
+    ///
+    /// "Newest" is the last element of [`Self::builds`]: the highest numeric
+    /// build id, or — for providers with non-numeric ids — the last build the
+    /// provider returned, per the [`Provider::builds`] ordering contract.
+    ///
+    /// [`Provider::builds`]: crate::providers::Provider::builds
     pub async fn latest_build(&self, provider: &str, version: &str) -> Result<Build> {
         let builds = self.builds(provider, version).await?;
         builds

@@ -67,7 +67,7 @@ async fn downloads_and_verifies() -> Result<(), Error> {
     assert_eq!(result.hash, Some(expected));
     assert_eq!(std::fs::read(&path).expect("written file"), BODY);
     // The intermediate `.part` file is gone.
-    assert!(!dir.join("nested/server.jar.part").exists());
+    assert!(no_partial_files(&dir.join("nested")));
     Ok(())
 }
 
@@ -151,29 +151,140 @@ async fn a_hash_mismatch_fails_and_leaves_no_file() {
 
     assert!(matches!(error, Error::HashMismatch { .. }), "got {error:?}");
     assert!(!path.exists(), "destination must not be created");
-    assert!(
-        !dir.join("server.jar.part").exists(),
-        "partial file removed"
-    );
+    assert!(no_partial_files(&dir), "partial file removed");
+}
+
+/// No `.part` file (under any unique name) is left in `dir`.
+fn no_partial_files(dir: &std::path::Path) -> bool {
+    std::fs::read_dir(dir)
+        .expect("read temp dir")
+        .filter_map(|entry| entry.ok())
+        .all(|entry| !entry.file_name().to_string_lossy().ends_with(".part"))
 }
 
 #[tokio::test]
-async fn advertised_size_is_ignored_when_content_length_agrees() -> Result<(), Error> {
+async fn provider_size_and_content_length_are_both_checked() {
     let dir = temp_dir("advertised-size");
     let path = dir.join("server.jar");
 
-    // Content-Length from the transport is authoritative, so an artifact size
-    // that disagrees with it does not fail the download.
-    let result = downloader()
+    // Content-Length matches the body but the provider advertised something
+    // else: the disagreement is itself an integrity signal and must fail.
+    let error = downloader()
         .download(
             &artifact(None, Some(9_999)),
+            &path,
+            &DownloadOptions::default(),
+        )
+        .await
+        .unwrap_err();
+
+    assert!(matches!(error, Error::SizeMismatch { .. }), "got {error:?}");
+    assert!(!path.exists());
+    assert!(no_partial_files(&dir));
+}
+
+#[tokio::test]
+async fn agreeing_sizes_pass() -> Result<(), Error> {
+    let dir = temp_dir("agreeing-size");
+    let path = dir.join("server.jar");
+
+    let result = downloader()
+        .download(
+            &artifact(None, Some(BODY.len() as u64)),
             &path,
             &DownloadOptions::default(),
         )
         .await?;
 
     assert_eq!(result.size, BODY.len() as u64);
-    assert!(path.exists());
+    Ok(())
+}
+
+#[tokio::test]
+async fn verify_false_reuses_on_size_and_never_hashes() -> Result<(), Error> {
+    let dir = temp_dir("verify-false-existing");
+    let options = DownloadOptions {
+        force: false,
+        verify: false,
+    };
+
+    // Size matches -> reused without hashing, even though the file's contents
+    // do not match the advertised digest.
+    let matching = dir.join("matching.jar");
+    std::fs::write(&matching, BODY).expect("seed file");
+    let http = MockHttpClient::new().with_body(URL, BODY);
+    let result = Downloader::new(Arc::new(http.clone()))
+        .download(
+            &artifact(Some(sha256_of(b"something else")), Some(BODY.len() as u64)),
+            &matching,
+            &options,
+        )
+        .await?;
+    assert!(result.reused);
+    assert!(result.hash.is_none(), "verify=false must not hash");
+    assert!(http.requests().is_empty());
+
+    // Size disagrees -> re-downloaded rather than trusted.
+    let stale = dir.join("stale.jar");
+    std::fs::write(&stale, b"short").expect("seed file");
+    let result = downloader()
+        .download(
+            &artifact(Some(sha256_of(BODY)), Some(BODY.len() as u64)),
+            &stale,
+            &options,
+        )
+        .await?;
+    assert!(!result.reused);
+    assert_eq!(std::fs::read(&stale).expect("file"), BODY);
+
+    // No advertised size and no verification -> nothing to trust, re-download.
+    let unknown = dir.join("unknown.jar");
+    std::fs::write(&unknown, BODY).expect("seed file");
+    let http = MockHttpClient::new().with_body(URL, BODY);
+    let result = Downloader::new(Arc::new(http.clone()))
+        .download(&artifact(Some(sha256_of(BODY)), None), &unknown, &options)
+        .await?;
+    assert!(!result.reused);
+    assert_eq!(http.requests(), vec![URL.to_owned()]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn concurrent_downloads_to_one_destination_do_not_collide() -> Result<(), Error> {
+    let dir = temp_dir("concurrent");
+    let path = dir.join("server.jar");
+    let expected = sha256_of(BODY);
+
+    let tasks: Vec<_> = (0..8)
+        .map(|_| {
+            let downloader = downloader();
+            let path = path.clone();
+            let expected = expected.clone();
+            tokio::spawn(async move {
+                downloader
+                    .download(
+                        &artifact(Some(expected), None),
+                        &path,
+                        &DownloadOptions {
+                            force: true,
+                            verify: true,
+                        },
+                    )
+                    .await
+            })
+        })
+        .collect();
+
+    for task in tasks {
+        let result = task.await.expect("task panicked")?;
+        assert_eq!(result.size, BODY.len() as u64);
+    }
+
+    assert_eq!(std::fs::read(&path).expect("file"), BODY);
+    assert!(
+        no_partial_files(&dir),
+        "every temporary file was cleaned up"
+    );
     Ok(())
 }
 
@@ -208,7 +319,7 @@ async fn a_truncated_response_fails_and_leaves_no_file() {
 
     assert!(matches!(error, Error::SizeMismatch { .. }), "got {error:?}");
     assert!(!path.exists());
-    assert!(!dir.join("server.jar.part").exists());
+    assert!(no_partial_files(&dir));
 }
 
 #[tokio::test]

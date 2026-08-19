@@ -19,7 +19,9 @@ their acceptance criteria (`cargo fmt --check`, `cargo clippy --all-targets
 * [x] `ProviderId` (open newtype, not an enum), `MinecraftVersion`, `BuildId`.
 * [x] `Artifact`, `ArtifactHash`, `ArtifactKind`, `Build`.
 * [x] `DownloadOptions`, `DownloadResult`.
-* [x] Validating constructors, serde support, unit tests.
+* [x] Validating constructors, unit tests.
+* [x] Serde routed through the validating constructors, so deserialization
+  cannot produce a value the constructor would reject.
 
 ## M3 — Provider architecture and HTTP
 
@@ -31,6 +33,8 @@ their acceptance criteria (`cargo fmt --check`, `cargo clippy --all-targets
   inventing its own "latest".
 * [x] Shared HTTP layer: timeout, user agent, redirect limit, status
   validation, JSON decoding helpers, `MockHttpClient` for tests.
+* [x] Ordering contract for non-numeric build ids specified on
+  `Provider::builds` and covered by custom-provider tests.
 * [ ] Retry transient 429/5xx with backoff.
 
 ## M4 — Providers
@@ -41,9 +45,12 @@ their acceptance criteria (`cargo fmt --check`, `cargo clippy --all-targets
 * [x] Purpur — see TODO below on per-build digests.
 * [x] Fabric, with the loader/installer pair modelled as `FabricBuildId`
   (`<loader>+<installer>`) instead of pretending the loader version is a build.
+  Lists stable versions by default; `FabricProvider::with_snapshots()` opts in
+  to snapshots (a deliberate difference from the TypeScript library).
 * [x] Forge, restricted to Minecraft 1.12+ with the range documented in the
   module and README rather than silently constructing URLs.
 * [x] Mohist (skips builds without a download URL).
+* [x] Arclight: rate limiting is always an error, never partial results.
 * [x] Arclight: pure tag/asset parsers (`minecraft_version_from_asset`,
   `minecraft_version_from_tag`, `select_server_asset`), prerelease exclusion,
   pagination and GitHub rate-limit reporting.
@@ -55,7 +62,12 @@ their acceptance criteria (`cargo fmt --check`, `cargo clippy --all-targets
 * [x] Atomic `.part` write plus rename; partial files cleaned up on failure.
 * [x] SHA-1 / SHA-256 / MD5 verification while streaming.
 * [x] Existing-file reuse, `force` overwrite, `verify_file`.
-* [x] `Content-Length` verification.
+* [x] `Content-Length` **and** provider-advertised size verified
+  independently; a disagreement between them fails the download.
+* [x] Unique per-call `.part` names, so concurrent downloads to one
+  destination cannot truncate each other.
+* [x] `verify(false)` has the same meaning for existing and new files
+  (size-based reuse, never hashing).
 * [x] Progress callback; no printing from library code.
 
 ## M6 — Parity
@@ -68,7 +80,9 @@ their acceptance criteria (`cargo fmt --check`, `cargo clippy --all-targets
 
 * [x] README with provider support matrix, examples, crates.io metadata,
   changelog, contribution rules (`AGENTS.md`).
+* [x] CI runs on the default branch (`main`).
 * [ ] `#![deny(missing_docs)]` (currently `warn`).
+* [ ] `cargo package` and packaged-file inspection.
 * [ ] Release workflow / publish to crates.io.
 
 ## M8 — Next
@@ -97,6 +111,8 @@ their acceptance criteria (`cargo fmt --check`, `cargo clippy --all-targets
 * **Fabric digests.** The Fabric meta server generates the launcher on demand
   and advertises no digest, so Fabric downloads are verified by length only.
 * **`published_at` typing.** Providers return whatever upstream gives
-  (RFC 3339 for Mojang/Paper/GitHub, epoch millis for Purpur/Mohist). A typed
+  (RFC 3339 for Mojang/Paper/GitHub, epoch millis for Purpur/Mohist), and the
+  field documents itself as provider-defined rather than RFC 3339. A typed
   timestamp is deliberately deferred to avoid a `chrono`/`time` dependency in
-  0.1.
+  0.1, and would also give non-numeric build ids a real ordering key instead of
+  relying on the `Provider::builds` ordering contract.

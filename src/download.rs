@@ -1,7 +1,7 @@
 //! Streaming, atomic artifact downloads.
 //!
 //! ```text
-//! server.jar.part -> stream -> hash while streaming -> verify length
+//! .server.jar.<unique>.part -> stream -> hash while streaming -> verify length
 //!   -> verify digest -> atomic rename -> server.jar
 //! ```
 //!
@@ -10,6 +10,7 @@
 //! has passed.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use futures_util::StreamExt;
@@ -64,9 +65,15 @@ impl Downloader {
 
     /// Downloads `artifact` to `path`, honouring `options`.
     ///
-    /// When an acceptable file already exists (matching digest, or matching
-    /// size if the artifact advertises no digest) it is reused unless
-    /// [`DownloadOptions::force`] is set.
+    /// Reuse of an existing file follows exactly these rules, so that
+    /// `verify` means the same thing whether or not the destination exists:
+    ///
+    /// | `verify` | existing file                                   | new file        |
+    /// | -------- | ----------------------------------------------- | --------------- |
+    /// | `true`   | reused when its digest matches, else re-downloaded | digest verified |
+    /// | `false`  | reused when the advertised size matches, else re-downloaded | digest not verified |
+    ///
+    /// [`DownloadOptions::force`] skips reuse entirely.
     pub async fn download(
         &self,
         artifact: &Artifact,
@@ -74,7 +81,7 @@ impl Downloader {
         options: &DownloadOptions,
     ) -> Result<DownloadResult> {
         if !options.force {
-            if let Some(result) = self.try_reuse(artifact, path).await? {
+            if let Some(result) = self.try_reuse(artifact, path, options).await? {
                 return Ok(result);
             }
         }
@@ -110,7 +117,12 @@ impl Downloader {
         })
     }
 
-    async fn try_reuse(&self, artifact: &Artifact, path: &Path) -> Result<Option<DownloadResult>> {
+    async fn try_reuse(
+        &self,
+        artifact: &Artifact,
+        path: &Path,
+        options: &DownloadOptions,
+    ) -> Result<Option<DownloadResult>> {
         let metadata = match tokio::fs::metadata(path).await {
             Ok(metadata) => metadata,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -120,7 +132,11 @@ impl Downloader {
             return Ok(None);
         }
 
-        match &artifact.hash {
+        // With verification off the caller has asked us not to hash, so size is
+        // the only evidence we may use.
+        let expected_hash = artifact.hash.as_ref().filter(|_| options.verify);
+
+        match expected_hash {
             Some(expected) => {
                 let actual = hash::hash_file(path, expected.algorithm).await?;
                 if hash::matches(expected, &actual) {
@@ -135,8 +151,8 @@ impl Downloader {
                 }
             }
             None => match artifact.size {
-                // Without a digest, a matching advertised size is the only
-                // evidence available that the file is complete.
+                // Without a usable digest, a matching advertised size is the
+                // only evidence available that the file is complete.
                 Some(size) if size == metadata.len() => Ok(Some(DownloadResult {
                     path: path.to_path_buf(),
                     size,
@@ -156,7 +172,8 @@ impl Downloader {
         options: &DownloadOptions,
     ) -> Result<(u64, Option<crate::model::ArtifactHash>)> {
         let mut response = self.http.get_stream(&artifact.url).await?;
-        let expected_len = response.content_length.or(artifact.size);
+        let response_len = response.content_length;
+        let expected_len = response_len.or(artifact.size);
 
         let mut file = tokio::fs::File::create(part_path)
             .await
@@ -192,7 +209,10 @@ impl Downloader {
             .map_err(|e| Error::io(part_path.display(), e))?;
         drop(file);
 
-        if let Some(expected) = expected_len {
+        // Check the transport's Content-Length and the provider's advertised
+        // size independently: a disagreement between the two is itself an
+        // integrity signal, so neither is allowed to mask the other.
+        for expected in [response_len, artifact.size].into_iter().flatten() {
             if expected != written {
                 return Err(Error::SizeMismatch {
                     expected,
@@ -231,8 +251,28 @@ pub async fn verify_file(artifact: &Artifact, path: &Path) -> Result<bool> {
     Ok(hash::matches(expected, &actual))
 }
 
+/// Builds a unique temporary sibling of `path`.
+///
+/// The suffix is unique per process and per call, so two concurrent downloads
+/// to the same destination cannot truncate each other's temporary file. They
+/// still race on the final rename, but each rename is atomic and publishes a
+/// fully verified file.
 fn part_path(path: &Path) -> PathBuf {
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(".part");
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.subsec_nanos() as u64)
+        .unwrap_or(0);
+    let unique = format!(
+        "{:x}-{:x}-{:x}",
+        std::process::id(),
+        nanos,
+        COUNTER.fetch_add(1, Ordering::Relaxed)
+    );
+
+    let mut name = std::ffi::OsString::from(".");
+    name.push(path.file_name().unwrap_or_default());
+    name.push(format!(".{unique}.part"));
     path.with_file_name(name)
 }

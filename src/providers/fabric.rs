@@ -83,13 +83,32 @@ struct InstallerVersion {
 }
 
 /// Fabric provider.
+///
+/// # Snapshot versions
+///
+/// By default [`Provider::versions`] lists only versions Fabric marks
+/// `stable`, i.e. releases. This is a deliberate difference from the
+/// TypeScript library, which returned every game version including snapshots:
+/// a default API that offers `24w14a` alongside `1.21.8` is more surprising
+/// than useful. Snapshots can still be listed with
+/// [`FabricProvider::with_snapshots`], and [`Provider::builds`] always works
+/// for any version Fabric has a loader for, snapshot or not.
 #[derive(Debug, Default)]
-pub struct FabricProvider;
+pub struct FabricProvider {
+    include_snapshots: bool,
+}
 
 impl FabricProvider {
-    /// Creates the provider.
+    /// Creates the provider, listing stable game versions only.
     pub fn new() -> Self {
-        Self
+        Self::default()
+    }
+
+    /// Creates the provider, listing snapshots as well as releases.
+    pub fn with_snapshots() -> Self {
+        FabricProvider {
+            include_snapshots: true,
+        }
     }
 }
 
@@ -115,7 +134,7 @@ impl Provider for FabricProvider {
         let games: Vec<GameVersion> = get_json(ctx.http(), &url).await?;
         games
             .into_iter()
-            .filter(|g| g.stable)
+            .filter(|g| self.include_snapshots || g.stable)
             .map(|g| MinecraftVersion::new(g.version))
             .collect()
     }

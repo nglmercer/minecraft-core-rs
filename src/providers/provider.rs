@@ -42,9 +42,27 @@ pub trait Provider: Send + Sync + std::fmt::Debug {
     /// All Minecraft versions the provider offers builds for.
     async fn versions(&self, ctx: &ProviderContext) -> Result<Vec<MinecraftVersion>>;
 
-    /// All builds for `version`, in provider order.
+    /// All builds for `version`, **ordered oldest first**.
     ///
-    /// The client sorts the result, so implementations need not.
+    /// # Ordering contract
+    ///
+    /// This is part of the trait's contract, not a hint:
+    ///
+    /// * When every [`BuildId`] is numeric, the client sorts them ascending
+    ///   and the returned order does not matter.
+    /// * When build ids are **not** numeric (Forge channels, Fabric
+    ///   loader/installer pairs, Arclight tags), the client cannot compare
+    ///   them and preserves the order returned here, treating the **last**
+    ///   element as the newest.
+    ///
+    /// An implementation whose upstream returns newest-first must therefore
+    /// reverse before returning — [`ArclightProvider`] does exactly this for
+    /// the GitHub releases API. Violating the contract makes
+    /// [`MinecraftClient::latest_build`] return the oldest build.
+    ///
+    /// [`BuildId`]: crate::model::BuildId
+    /// [`ArclightProvider`]: crate::providers::ArclightProvider
+    /// [`MinecraftClient::latest_build`]: crate::MinecraftClient::latest_build
     async fn builds(&self, ctx: &ProviderContext, version: &MinecraftVersion)
         -> Result<Vec<Build>>;
 }

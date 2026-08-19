@@ -35,7 +35,7 @@ client
 | Folia       | `folia`     | PaperMC downloads API         | SHA-256  | binary    |
 | Waterfall   | `waterfall` | PaperMC downloads API         | SHA-256  | binary    |
 | Purpur      | `purpur`    | Purpur API                    | MD5 ¹    | binary    |
-| Fabric      | `fabric`    | Fabric meta API               | —        | binary    |
+| Fabric      | `fabric`    | Fabric meta API               | —        | binary ⁴  |
 | Forge       | `forge`     | Forge promotions + Maven ²    | —        | installer |
 | Mohist      | `mohist`    | Mohist API                    | MD5 ³    | binary    |
 | Arclight    | `arclight`  | GitHub releases               | —        | binary    |
@@ -47,6 +47,9 @@ client
    Maven coordinates and inconsistent artifact names, so they are rejected with
    `Error::UnsupportedVersion` rather than guessing a URL.
 3. Mohist advertises `fileMd5` per build when available.
+4. `FabricProvider` lists stable versions only; use
+   `FabricProvider::with_snapshots()` to include snapshots. The TypeScript
+   library listed every game version — this is an intentional difference.
 
 ## Design
 
@@ -59,7 +62,9 @@ MinecraftClient
 
 Providers implement only `versions()` and `builds()`. Ordering, latest-build
 selection and downloading live in the client, so no provider re-implements
-them. Provider-specific response types stay private to their module; only the
+them. `builds()` carries an explicit ordering contract: numeric build ids are
+sorted by the client, and non-numeric ids **must** be returned oldest first,
+because the client treats the last element as the newest. Provider-specific response types stay private to their module; only the
 normalized `Build`/`Artifact` types escape.
 
 `ProviderId` is a newtype over `Cow<'static, str>`, not a closed enum, so
@@ -79,14 +84,25 @@ let client = minecraft_core::MinecraftClient::builder()
 Every download follows the same path:
 
 ```text
-server.jar.part -> stream -> hash while streaming -> verify Content-Length
-  -> verify digest -> atomic rename -> server.jar
+.server.jar.<unique>.part -> stream -> hash while streaming
+  -> verify Content-Length and provider size -> verify digest
+  -> atomic rename -> server.jar
 ```
 
 * The artifact is never buffered in memory.
 * A failed or mismatched download leaves no file behind — not even a partial one.
-* An existing file that matches the advertised digest (or size, when no digest
-  is published) is reused unless `.force(true)` is set.
+* Temporary names are unique per call, so concurrent downloads to the same
+  destination cannot truncate each other; each rename is atomic.
+* `Content-Length` and the provider-advertised size are checked independently
+  when both exist — a disagreement between them is an integrity signal.
+* Reuse of an existing file:
+
+  | `verify` | existing file | new file |
+  | -------- | ------------- | -------- |
+  | `true` (default) | reused when its digest matches | digest verified |
+  | `false` | reused when the advertised size matches | digest not verified |
+
+* `.force(true)` skips reuse entirely.
 * Progress is reported through a callback; the library never prints.
 
 ## Features

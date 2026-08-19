@@ -243,6 +243,33 @@ async fn fabric_combines_stable_loader_and_installer() -> Result<(), Error> {
 }
 
 #[tokio::test]
+async fn fabric_can_include_snapshots() -> Result<(), Error> {
+    use std::sync::Arc;
+
+    let http = MockHttpClient::new().with_body(
+        "https://meta.fabricmc.net/v2/versions/game",
+        fixture("fabric/game.json"),
+    );
+    let client = minecraft_core::MinecraftClient::builder()
+        .http_client(Arc::new(http))
+        .provider(Arc::new(
+            minecraft_core::providers::FabricProvider::with_snapshots(),
+        ))
+        .build()?;
+
+    assert_eq!(
+        client
+            .versions("fabric")
+            .await?
+            .iter()
+            .map(|v| v.to_string())
+            .collect::<Vec<_>>(),
+        ["1.21.8", "24w14a", "1.21.7"]
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn forge_exposes_recommended_and_latest_within_its_supported_range() -> Result<(), Error> {
     let http = MockHttpClient::new().with_body(
         "https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json",
