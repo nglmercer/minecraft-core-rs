@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use futures_util::Stream;
@@ -54,6 +55,72 @@ impl RetryPolicy {
         self.initial_backoff
             .saturating_mul(factor)
             .min(self.max_backoff)
+    }
+}
+
+/// Timeout budget for the built-in transport.
+///
+/// A single "request timeout" cannot serve both kinds of traffic this crate
+/// makes. `reqwest`'s [`ClientBuilder::timeout`] is a deadline on the *whole*
+/// request, from connect until the last body byte — perfectly appropriate for
+/// a JSON API call, and actively wrong for a 200 MB server jar, which fails
+/// the moment a healthy download takes longer than the budget.
+///
+/// So the two are separated:
+///
+/// | field            | applies to      | default                     |
+/// | ---------------- | --------------- | --------------------------- |
+/// | `connect`        | both            | 10s                         |
+/// | `read`           | both            | 30s, reset by every read    |
+/// | `api_total`      | API calls       | 30s                         |
+/// | `download_total` | artifact bodies | none — size sets the length |
+///
+/// `read` is the stall detector: it bounds the gap between successive body
+/// reads rather than the length of the transfer, so a slow-but-progressing
+/// download is never killed while a genuinely dead connection still is.
+///
+/// [`ClientBuilder::timeout`]: https://docs.rs/reqwest/latest/reqwest/struct.ClientBuilder.html#method.timeout
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Timeouts {
+    /// Deadline for establishing the TCP/TLS connection.
+    pub connect: Duration,
+    /// Maximum time to wait for the *next* chunk of a response body. Reset
+    /// after every successful read, so it bounds stalls, not transfers.
+    pub read: Duration,
+    /// Total deadline for a buffered API request, body included. `None`
+    /// leaves API calls bounded only by `connect` and `read`.
+    pub api_total: Option<Duration>,
+    /// Total deadline for a streamed artifact download. `None` — the default
+    /// — means a large download may take as long as it needs, as long as it
+    /// keeps making progress within `read`.
+    pub download_total: Option<Duration>,
+}
+
+impl Default for Timeouts {
+    fn default() -> Self {
+        Timeouts {
+            connect: Duration::from_secs(10),
+            read: Duration::from_secs(30),
+            api_total: Some(Duration::from_secs(30)),
+            download_total: None,
+        }
+    }
+}
+
+impl Timeouts {
+    /// The budget implied by a single overall API timeout, leaving downloads
+    /// bounded only by `connect` and `read`.
+    ///
+    /// This is what [`MinecraftClientBuilder::timeout`] builds, and it is the
+    /// only place where a caller-supplied "timeout" is interpreted.
+    ///
+    /// [`MinecraftClientBuilder::timeout`]: crate::MinecraftClientBuilder::timeout
+    pub fn from_api_timeout(timeout: Duration) -> Self {
+        Timeouts {
+            read: timeout,
+            api_total: Some(timeout),
+            ..Timeouts::default()
+        }
     }
 }
 
@@ -215,26 +282,36 @@ pub use reqwest_client::ReqwestClient;
 mod reqwest_client {
     use super::*;
     use futures_util::StreamExt;
-    use std::time::Duration;
 
     /// [`HttpClient`] backed by `reqwest`.
     #[derive(Debug, Clone)]
     pub struct ReqwestClient {
         inner: reqwest::Client,
+        timeouts: Timeouts,
         retry: RetryPolicy,
     }
 
     impl ReqwestClient {
-        /// Builds a client with `timeout`, `user_agent` and the default
+        /// Builds a client with `timeouts`, `user_agent` and the default
         /// [`RetryPolicy`].
-        pub fn new(timeout: Duration, user_agent: &str) -> Result<Self> {
-            Self::with_retry(timeout, user_agent, RetryPolicy::default())
+        pub fn new(timeouts: Timeouts, user_agent: &str) -> Result<Self> {
+            Self::with_retry(timeouts, user_agent, RetryPolicy::default())
         }
 
         /// Builds a client with an explicit retry policy.
-        pub fn with_retry(timeout: Duration, user_agent: &str, retry: RetryPolicy) -> Result<Self> {
+        pub fn with_retry(
+            timeouts: Timeouts,
+            user_agent: &str,
+            retry: RetryPolicy,
+        ) -> Result<Self> {
+            // Deliberately no `ClientBuilder::timeout`: that is a deadline on
+            // the whole request including the body, which would cap every
+            // artifact download at a fixed wall-clock budget. Per-request
+            // deadlines are applied below, where the two kinds of traffic can
+            // be told apart.
             let inner = reqwest::Client::builder()
-                .timeout(timeout)
+                .connect_timeout(timeouts.connect)
+                .read_timeout(timeouts.read)
                 .user_agent(user_agent)
                 .redirect(reqwest::redirect::Policy::limited(10))
                 .build()
@@ -242,19 +319,25 @@ mod reqwest_client {
                     url: String::new(),
                     message: e.to_string(),
                 })?;
-            Ok(ReqwestClient { inner, retry })
+            Ok(ReqwestClient {
+                inner,
+                timeouts,
+                retry,
+            })
         }
 
-        /// Sends a GET, retrying transient failures per the retry policy.
-        ///
-        /// Retries happen before any response body is consumed, so this is
-        /// safe for streaming downloads as well as for API calls.
-        async fn send(&self, url: &str) -> Result<reqwest::Response> {
-            retry_transient(self.retry, || self.send_once(url)).await
+        /// The timeout budget in force.
+        pub fn timeouts(&self) -> Timeouts {
+            self.timeouts
         }
 
-        async fn send_once(&self, url: &str) -> Result<reqwest::Response> {
-            let response = self.inner.get(url).send().await.map_err(|e| Error::Http {
+        /// Sends a GET under an optional total deadline and checks the status.
+        async fn send_once(&self, url: &str, total: Option<Duration>) -> Result<reqwest::Response> {
+            let mut request = self.inner.get(url);
+            if let Some(total) = total {
+                request = request.timeout(total);
+            }
+            let response = request.send().await.map_err(|e| Error::Http {
                 url: url.to_owned(),
                 message: e.to_string(),
             })?;
@@ -273,17 +356,35 @@ mod reqwest_client {
 
     #[async_trait]
     impl HttpClient for ReqwestClient {
+        /// Retries cover the send *and* the body read.
+        ///
+        /// Buffered API payloads are small and idempotent, so a connection
+        /// reset halfway through a JSON body is exactly as retryable as one
+        /// during the handshake — and reading the body inside the retried
+        /// operation is the only way for the retry loop to see it.
         async fn get_bytes(&self, url: &str) -> Result<Vec<u8>> {
-            let response = self.send(url).await?;
-            let bytes = response.bytes().await.map_err(|e| Error::Http {
-                url: url.to_owned(),
-                message: e.to_string(),
-            })?;
-            Ok(bytes.to_vec())
+            retry_transient(self.retry, || async {
+                let response = self.send_once(url, self.timeouts.api_total).await?;
+                let bytes = response.bytes().await.map_err(|e| Error::Http {
+                    url: url.to_owned(),
+                    message: e.to_string(),
+                })?;
+                Ok(bytes.to_vec())
+            })
+            .await
         }
 
+        /// Retries cover only reaching a successful response.
+        ///
+        /// The body is handed to the caller as a stream, so a failure partway
+        /// through it cannot be retried here without buffering the artifact in
+        /// memory. [`crate::download::Downloader`] retries the whole download
+        /// instead, which is why chunk errors are surfaced rather than hidden.
         async fn get_stream(&self, url: &str) -> Result<HttpResponse> {
-            let response = self.send(url).await?;
+            let response = retry_transient(self.retry, || {
+                self.send_once(url, self.timeouts.download_total)
+            })
+            .await?;
             let content_length = response.content_length();
             let url = url.to_owned();
             let body = response.bytes_stream().map(move |chunk| {

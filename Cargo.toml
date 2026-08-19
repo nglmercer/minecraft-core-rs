@@ -2,7 +2,10 @@
 name = "minecraft-core"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.75"
+# Set by the default `reqwest-client` feature: reqwest's transitive `icu_*`
+# crates require 1.88. The crate's own code and its no-default-features build
+# still compile on 1.75, which CI checks separately.
+rust-version = "1.88"
 license = "MIT"
 description = "Fetch and download Minecraft server artifacts (Vanilla, Paper family, Purpur, Fabric, Forge, Mohist, Arclight)"
 repository = "https://github.com/nglmercer/minecraft-core-rs"
@@ -25,7 +28,7 @@ md-5 = "0.10"
 hex = "0.4"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 tokio = { version = "1", features = ["fs", "io-util", "time"] }
-reqwest = { version = "0.12", default-features = false, features = ["stream", "rustls-tls", "charset", "http2"], optional = true }
+reqwest = { version = "0.12.5", default-features = false, features = ["stream", "rustls-tls", "charset", "http2"], optional = true }
 tracing = { version = "0.1", optional = true }
 
 [dev-dependencies]

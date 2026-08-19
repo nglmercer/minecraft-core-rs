@@ -14,5 +14,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      # Strict: the newest advertised version of every provider must resolve.
+      # Strict: every provider endpoint must work, and at least one of the
+      # newest few advertised versions of each provider must have a build.
       - run: cargo run --example smoke -- --strict

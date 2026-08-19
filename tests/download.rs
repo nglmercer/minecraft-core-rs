@@ -14,7 +14,7 @@ use minecraft_core::model::{
     Artifact, ArtifactHash, ArtifactKind, Build, BuildId, DownloadOptions, HashAlgorithm,
     MinecraftVersion, ProviderId,
 };
-use minecraft_core::{Error, Progress};
+use minecraft_core::{Error, Progress, RetryPolicy};
 
 const URL: &str = "https://example.invalid/server.jar";
 const BODY: &[u8] = b"pretend this is a server jar";
@@ -313,6 +313,8 @@ async fn a_truncated_response_fails_and_leaves_no_file() {
     let path = dir.join("server.jar");
 
     let error = Downloader::new(Arc::new(TruncatingClient))
+        // Retrying is covered separately; here only the failure matters.
+        .with_retry(RetryPolicy::NONE)
         .download(&artifact(None, None), &path, &DownloadOptions::default())
         .await
         .unwrap_err();
@@ -429,7 +431,8 @@ async fn a_failed_rename_also_cleans_up() {
 async fn transport_errors_are_surfaced() {
     let dir = temp_dir("transport-error");
     let path = dir.join("server.jar");
-    let downloader = Downloader::new(Arc::new(MockHttpClient::new().with_status(URL, 503)));
+    let downloader = Downloader::new(Arc::new(MockHttpClient::new().with_status(URL, 503)))
+        .with_retry(RetryPolicy::NONE);
 
     let error = downloader
         .download(&artifact(None, None), &path, &DownloadOptions::default())
@@ -441,4 +444,126 @@ async fn transport_errors_are_surfaced() {
         "got {error:?}"
     );
     assert!(!path.exists());
+}
+
+/// Transport whose body stream dies partway through the first `fail_first`
+/// attempts and then delivers the artifact intact.
+#[derive(Debug)]
+struct FlakyStreamClient {
+    fail_first: u32,
+    attempts: Arc<AtomicU64>,
+}
+
+#[async_trait::async_trait]
+impl minecraft_core::http::HttpClient for FlakyStreamClient {
+    async fn get_bytes(&self, _url: &str) -> Result<Vec<u8>, Error> {
+        Ok(BODY.to_vec())
+    }
+
+    async fn get_stream(&self, _url: &str) -> Result<minecraft_core::http::HttpResponse, Error> {
+        let attempt = self.attempts.fetch_add(1, Ordering::SeqCst) as u32;
+        // The headers always arrive: this is a failure the transport cannot
+        // retry for us, because it only shows up once the body is streaming.
+        let chunks: Vec<Result<Vec<u8>, Error>> = if attempt < self.fail_first {
+            vec![
+                Ok(BODY[..4].to_vec()),
+                Err(Error::Http {
+                    url: URL.to_owned(),
+                    message: "connection reset by peer".to_owned(),
+                }),
+            ]
+        } else {
+            BODY.chunks(8).map(|c| Ok(c.to_vec())).collect()
+        };
+        Ok(minecraft_core::http::HttpResponse {
+            content_length: Some(BODY.len() as u64),
+            body: Box::pin(futures_util::stream::iter(chunks)),
+        })
+    }
+}
+
+/// The same retry budget as the default, without the real waiting.
+fn fast_retry(max_retries: u32) -> RetryPolicy {
+    RetryPolicy {
+        max_retries,
+        initial_backoff: std::time::Duration::ZERO,
+        max_backoff: std::time::Duration::ZERO,
+    }
+}
+
+#[tokio::test]
+async fn a_failure_midway_through_the_body_restarts_the_download() -> Result<(), Error> {
+    let dir = temp_dir("stream-retry");
+    let path = dir.join("server.jar");
+    let attempts = Arc::new(AtomicU64::new(0));
+
+    let result = Downloader::new(Arc::new(FlakyStreamClient {
+        fail_first: 2,
+        attempts: Arc::clone(&attempts),
+    }))
+    .with_retry(fast_retry(3))
+    .download(
+        &artifact(Some(sha256_of(BODY)), Some(BODY.len() as u64)),
+        &path,
+        &DownloadOptions::default(),
+    )
+    .await?;
+
+    assert_eq!(
+        attempts.load(Ordering::SeqCst),
+        3,
+        "two failures, one success"
+    );
+    assert_eq!(result.size, BODY.len() as u64);
+    // Restarting from byte zero must not concatenate the dead attempt's bytes.
+    assert_eq!(std::fs::read(&path).expect("file"), BODY);
+    assert!(no_partial_files(&dir), "every failed attempt cleaned up");
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_exhausted_download_budget_leaves_no_file() {
+    let dir = temp_dir("stream-retry-exhausted");
+    let path = dir.join("server.jar");
+    let attempts = Arc::new(AtomicU64::new(0));
+
+    let error = Downloader::new(Arc::new(FlakyStreamClient {
+        fail_first: u32::MAX,
+        attempts: Arc::clone(&attempts),
+    }))
+    .with_retry(fast_retry(2))
+    .download(&artifact(None, None), &path, &DownloadOptions::default())
+    .await
+    .unwrap_err();
+
+    assert!(matches!(error, Error::Http { .. }), "got {error:?}");
+    // One initial attempt plus two retries.
+    assert_eq!(attempts.load(Ordering::SeqCst), 3);
+    assert!(!path.exists());
+    assert!(no_partial_files(&dir));
+}
+
+#[tokio::test]
+async fn a_digest_mismatch_is_never_retried() {
+    let dir = temp_dir("hash-mismatch-no-retry");
+    let path = dir.join("server.jar");
+    let http = MockHttpClient::new().with_body(URL, b"different bytes".to_vec());
+    let wrong = ArtifactHash::new(HashAlgorithm::Sha256, BODY_SHA256).expect("valid digest");
+
+    let error = Downloader::new(Arc::new(http.clone()))
+        .with_retry(fast_retry(3))
+        .download(
+            &artifact(Some(wrong), None),
+            &path,
+            &DownloadOptions::default(),
+        )
+        .await
+        .unwrap_err();
+
+    assert!(matches!(error, Error::HashMismatch { .. }), "got {error:?}");
+    // Repeating the transfer cannot change what the server serves, so the
+    // artifact must have been fetched exactly once.
+    assert_eq!(http.requests().len(), 1);
+    assert!(!path.exists());
+    assert!(no_partial_files(&dir));
 }

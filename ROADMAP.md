@@ -23,9 +23,10 @@ their acceptance criteria (`cargo fmt --check`, `cargo clippy --all-targets
 * [x] Serde routed through the validating constructors, so deserialization
   cannot produce a value the constructor would reject.
 * [x] Invariants cannot be bypassed by construction either: `ArtifactHash`
-  fields are private behind `algorithm()`/`value()`, and
-  `ProviderId::from_static` applies the same rule as `new` (a compile-time
-  error in `const` context).
+  fields are private behind `algorithm()`/`value()`, and `ProviderId` is a
+  pure-ASCII slug (`[a-zA-Z0-9._-]+`) so `from_static` and `new` enforce the
+  *identical* rule — the byte-wise `const` check and the runtime check cannot
+  diverge, and a table-driven test asserts they agree input by input.
 
 ## M3 — Provider architecture and HTTP
 
@@ -35,12 +36,19 @@ their acceptance criteria (`cargo fmt --check`, `cargo clippy --all-targets
 * [x] One deterministic ordering rule (numeric build ids ascending;
   non-numeric ids keep provider order and sort last) — replaces each provider
   inventing its own "latest".
-* [x] Shared HTTP layer: timeout, user agent, redirect limit, status
-  validation, JSON decoding helpers, `MockHttpClient` for tests.
+* [x] Shared HTTP layer: user agent, redirect limit, status validation, JSON
+  decoding helpers, `MockHttpClient` for tests.
+* [x] API and download timeouts are separate (`Timeouts`): `connect` +
+  `read` (a stall detector, reset by every read) apply to both, a total
+  deadline applies to buffered API calls only, and downloads have none by
+  default — a healthy 200 MB jar is never failed for taking a while.
 * [x] Ordering contract for non-numeric build ids specified on
   `Provider::builds` and covered by custom-provider tests.
 * [x] Bounded retry with exponential backoff for 429/5xx and transport errors
   (`RetryPolicy`, `MinecraftClientBuilder::retry`); 4xx is never retried.
+  The retried unit is the *whole* operation, not just the send: API calls
+  retry send + body read together, and a download that dies mid-stream is
+  restarted from byte zero by `Downloader` (range/resume is still M8).
 
 ## M4 — Providers
 
@@ -86,7 +94,9 @@ their acceptance criteria (`cargo fmt --check`, `cargo clippy --all-targets
 * [x] End-to-end download verified against a real 52 MB Paper artifact
   (digest matched; second run reused the file).
 * [x] Scheduled upstream-drift check (`.github/workflows/drift.yml`) running
-  `cargo run --example smoke -- --strict` daily.
+  `cargo run --example smoke -- --strict` daily. Strict asserts exactly:
+  every provider endpoint must work, and at least one of the newest
+  `MAX_WALK_BACK` advertised versions must have a build.
 
 ## M6b — Parity
 
@@ -99,11 +109,18 @@ their acceptance criteria (`cargo fmt --check`, `cargo clippy --all-targets
 * [x] README with provider support matrix, examples, crates.io metadata,
   changelog, contribution rules (`AGENTS.md`).
 * [x] CI runs on the default branch (`main`).
-* [ ] `#![deny(missing_docs)]` (currently `warn`).
+* [x] `#![deny(missing_docs)]`.
 * [x] `cargo package` inspected: `plan.md`, `.github/` and `.gitignore`
   excluded, `LICENSE` added, and the packaged crate builds and passes its
   whole suite standalone (63 KiB compressed).
-* [ ] Release workflow / publish to crates.io.
+* [x] Release workflow (`.github/workflows/release.yml`): tag-driven, re-runs
+  the suite on all three OSes, checks the tag against the manifest version and
+  `cargo publish --dry-run`s before uploading.
+* [x] `rust-version` corrected to 1.88 — the floor reqwest's transitive `icu_*`
+  crates actually impose. The declared 1.75 never built; CI's MSRV job was red
+  and the crate would have failed for anyone honouring the old floor. A second
+  job keeps checking the no-default-features core on 1.75.
+* [ ] Publish 0.1.0.
 
 ## M8 — Next
 

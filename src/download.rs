@@ -18,7 +18,7 @@ use tokio::io::AsyncWriteExt;
 
 use crate::error::{Error, Result};
 use crate::hash::{self, Hasher};
-use crate::http::HttpClient;
+use crate::http::{is_transient, HttpClient, RetryPolicy};
 use crate::model::{Artifact, DownloadOptions, DownloadResult};
 
 /// Progress reported while an artifact is being written.
@@ -37,12 +37,14 @@ pub type ProgressCallback = Arc<dyn Fn(Progress) + Send + Sync>;
 #[derive(Clone)]
 pub struct Downloader {
     http: Arc<dyn HttpClient>,
+    retry: RetryPolicy,
     on_progress: Option<ProgressCallback>,
 }
 
 impl std::fmt::Debug for Downloader {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Downloader")
+            .field("retry", &self.retry)
             .field("has_progress_callback", &self.on_progress.is_some())
             .finish()
     }
@@ -53,6 +55,7 @@ impl Downloader {
     pub fn new(http: Arc<dyn HttpClient>) -> Self {
         Downloader {
             http,
+            retry: RetryPolicy::default(),
             on_progress: None,
         }
     }
@@ -60,6 +63,17 @@ impl Downloader {
     /// Installs a progress callback.
     pub fn with_progress(mut self, callback: ProgressCallback) -> Self {
         self.on_progress = Some(callback);
+        self
+    }
+
+    /// Sets the policy for retrying a download that fails mid-stream.
+    ///
+    /// [`crate::http::HttpClient::get_stream`] can only retry up to the
+    /// response headers; once the body is a stream, the artifact is too large
+    /// to buffer and a mid-transfer failure can only be recovered by starting
+    /// the transfer again. Pass [`RetryPolicy::NONE`] to disable that.
+    pub fn with_retry(mut self, retry: RetryPolicy) -> Self {
+        self.retry = retry;
         self
     }
 
@@ -94,16 +108,7 @@ impl Downloader {
             }
         }
 
-        let part_path = part_path(path);
-        let result = self.stream_to_part(artifact, &part_path, options).await;
-        let (written, digest) = match result {
-            Ok(values) => values,
-            Err(error) => {
-                // Never leave a partial file behind.
-                let _ = tokio::fs::remove_file(&part_path).await;
-                return Err(error);
-            }
-        };
+        let (part_path, written, digest) = self.stream_with_retry(artifact, path, options).await?;
 
         if let Err(error) = tokio::fs::rename(&part_path, path).await {
             // The bytes are verified but could not be published. Clean up, so
@@ -120,6 +125,42 @@ impl Downloader {
             hash: digest,
             reused: false,
         })
+    }
+
+    /// Streams the artifact into a fresh temporary file, restarting the whole
+    /// transfer when it fails partway through.
+    ///
+    /// Resuming from the failure point would need HTTP range requests and an
+    /// incrementally persisted hash state; restarting from byte zero is the
+    /// honest version of that for now. Each attempt gets its own temporary
+    /// file and the failed one is removed, so a retry never inherits bytes
+    /// from the attempt that died.
+    ///
+    /// A progress callback therefore sees the counter jump back to zero when
+    /// an attempt is restarted.
+    async fn stream_with_retry(
+        &self,
+        artifact: &Artifact,
+        path: &Path,
+        options: &DownloadOptions,
+    ) -> Result<(PathBuf, u64, Option<crate::model::ArtifactHash>)> {
+        let mut attempt = 0;
+        loop {
+            let part_path = part_path(path);
+            match self.stream_to_part(artifact, &part_path, options).await {
+                Ok((written, digest)) => return Ok((part_path, written, digest)),
+                Err(error) => {
+                    // Never leave a partial file behind, whether or not this
+                    // attempt is the last one.
+                    let _ = tokio::fs::remove_file(&part_path).await;
+                    if attempt >= self.retry.max_retries || !is_retryable_download(&error) {
+                        return Err(error);
+                    }
+                    tokio::time::sleep(self.retry.backoff(attempt)).await;
+                    attempt += 1;
+                }
+            }
+        }
     }
 
     async fn try_reuse(
@@ -243,6 +284,18 @@ impl Downloader {
 
         Ok((written, digest))
     }
+}
+
+/// Whether a failed download attempt is worth repeating.
+///
+/// Everything [`is_transient`] accepts, plus [`Error::SizeMismatch`]: a body
+/// that ends short of its own `Content-Length` is a truncated transfer, which
+/// is exactly the failure restarting is meant to fix. A digest mismatch is
+/// *not* included — repeating the transfer will not change what the server is
+/// serving, and quietly retrying would blur a real integrity failure into a
+/// network hiccup.
+fn is_retryable_download(error: &Error) -> bool {
+    is_transient(error) || matches!(error, Error::SizeMismatch { .. })
 }
 
 /// Verifies that `path` matches the digest advertised by `artifact`.

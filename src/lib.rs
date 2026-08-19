@@ -35,7 +35,7 @@
 //! [`Provider::builds`]: providers::Provider::builds
 
 #![forbid(unsafe_code)]
-#![warn(missing_docs)]
+#![deny(missing_docs)]
 
 pub mod download;
 pub mod error;
@@ -49,7 +49,7 @@ mod client;
 pub use client::{DownloadRequest, MinecraftClient, MinecraftClientBuilder, DEFAULT_TIMEOUT};
 pub use download::{Downloader, Progress};
 pub use error::{Error, Result};
-pub use http::RetryPolicy;
+pub use http::{RetryPolicy, Timeouts};
 pub use model::{
     Artifact, ArtifactHash, ArtifactKind, Build, BuildId, DownloadOptions, DownloadResult,
     HashAlgorithm, MinecraftVersion, ProviderId,

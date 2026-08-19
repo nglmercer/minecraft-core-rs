@@ -34,9 +34,20 @@ jobs:
       - run: cargo clippy --all-targets --all-features -- -D warnings
       - run: cargo doc --no-deps --all-features
 
+  # The declared `rust-version`, which the default feature set really needs.
   msrv:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.75.0
+      - uses: dtolnay/rust-toolchain@1.88.0
       - run: cargo check --all-features
+
+  # Without `reqwest-client` the crate carries no heavyweight transitive deps,
+  # so the core keeps building on a much older compiler. Checked so that
+  # bringing the floor down again stays a dependency question, not a code one.
+  msrv-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.75.0
+      - run: cargo check --no-default-features --lib

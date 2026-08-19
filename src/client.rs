@@ -8,11 +8,15 @@ use std::time::Duration;
 
 use crate::download::{Downloader, ProgressCallback};
 use crate::error::{Error, Result};
-use crate::http::{HttpClient, RetryPolicy};
+use crate::http::{HttpClient, RetryPolicy, Timeouts};
 use crate::model::{Build, DownloadOptions, DownloadResult, MinecraftVersion, ProviderId};
 use crate::providers::{Provider, ProviderContext, ProviderRegistry};
 
-/// Default request timeout used by [`MinecraftClientBuilder`].
+/// Default deadline for a buffered API request.
+///
+/// This bounds provider API calls only. Artifact downloads are bounded by
+/// [`Timeouts::connect`] and [`Timeouts::read`] instead, so a large jar is
+/// never failed for taking a long time while it is making steady progress.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// High-level client: provider lookup, build listing and downloads.
@@ -223,7 +227,7 @@ impl<'a> IntoFuture for DownloadRequest<'a> {
 pub struct MinecraftClientBuilder {
     http: Option<Arc<dyn HttpClient>>,
     registry: Option<ProviderRegistry>,
-    timeout: Option<Duration>,
+    timeouts: Option<Timeouts>,
     user_agent: Option<String>,
     retry: Option<RetryPolicy>,
     on_progress: Option<ProgressCallback>,
@@ -232,7 +236,7 @@ pub struct MinecraftClientBuilder {
 impl std::fmt::Debug for MinecraftClientBuilder {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("MinecraftClientBuilder")
-            .field("timeout", &self.timeout)
+            .field("timeouts", &self.timeouts)
             .field("user_agent", &self.user_agent)
             .field("retry", &self.retry)
             .finish_non_exhaustive()
@@ -261,9 +265,21 @@ impl MinecraftClientBuilder {
         self
     }
 
-    /// Request timeout for the built-in transport.
+    /// Total deadline for a single provider **API** request.
+    ///
+    /// This deliberately does not cap artifact downloads: a 200 MB jar that
+    /// keeps arriving is healthy no matter how long it takes. Use
+    /// [`Self::timeouts`] to bound downloads or to tune the connect and stall
+    /// budgets independently.
     pub fn timeout(mut self, timeout: Duration) -> Self {
-        self.timeout = Some(timeout);
+        self.timeouts = Some(Timeouts::from_api_timeout(timeout));
+        self
+    }
+
+    /// Full timeout budget for the built-in transport, overriding
+    /// [`Self::timeout`].
+    pub fn timeouts(mut self, timeouts: Timeouts) -> Self {
+        self.timeouts = Some(timeouts);
         self
     }
 
@@ -291,17 +307,21 @@ impl MinecraftClientBuilder {
     /// Fails when no transport was supplied and the `reqwest-client` feature
     /// is disabled, or when the built-in transport cannot be constructed.
     pub fn build(self) -> Result<MinecraftClient> {
+        let retry = self.retry.unwrap_or_default();
         let http = match self.http {
             Some(http) => http,
             None => default_http(
-                self.timeout.unwrap_or(DEFAULT_TIMEOUT),
+                self.timeouts.unwrap_or_default(),
                 self.user_agent
                     .as_deref()
                     .unwrap_or(crate::http::DEFAULT_USER_AGENT),
-                self.retry.unwrap_or_default(),
+                retry,
             )?,
         };
-        let mut downloader = Downloader::new(Arc::clone(&http));
+        // The downloader retries whole downloads under the same policy the
+        // transport uses for single requests: a stream that dies mid-jar is
+        // not something `HttpClient` can retry on the caller's behalf.
+        let mut downloader = Downloader::new(Arc::clone(&http)).with_retry(retry);
         if let Some(callback) = self.on_progress {
             downloader = downloader.with_progress(callback);
         }
@@ -317,18 +337,18 @@ impl MinecraftClientBuilder {
 
 #[cfg(feature = "reqwest-client")]
 fn default_http(
-    timeout: Duration,
+    timeouts: Timeouts,
     user_agent: &str,
     retry: RetryPolicy,
 ) -> Result<Arc<dyn HttpClient>> {
     Ok(Arc::new(crate::http::ReqwestClient::with_retry(
-        timeout, user_agent, retry,
+        timeouts, user_agent, retry,
     )?))
 }
 
 #[cfg(not(feature = "reqwest-client"))]
 fn default_http(
-    _timeout: Duration,
+    _timeouts: Timeouts,
     _user_agent: &str,
     _retry: RetryPolicy,
 ) -> Result<Arc<dyn HttpClient>> {

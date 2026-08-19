@@ -7,7 +7,12 @@
 //! cargo run --example smoke -- paper 1.21.8
 //! ```
 //!
-//! `--strict` distinguishes two things the loose mode used to conflate:
+//! What `--strict` actually asserts:
+//!
+//! > Every provider endpoint must work, and at least one of the newest
+//! > [`MAX_WALK_BACK`] advertised versions must have a build.
+//!
+//! It distinguishes two things the loose mode conflates:
 //!
 //! * **A broken endpoint** — any transport, API or decoding error — fails
 //!   immediately. This is the drift a scheduled check exists to catch.
@@ -20,7 +25,8 @@
 
 use minecraft_core::{Error, MinecraftClient, Result};
 
-/// How many versions back a strict probe will walk past empty ones.
+/// How many of the newest advertised versions a strict probe will try before
+/// giving up. Counts the newest version itself, not just the fallbacks.
 const MAX_WALK_BACK: usize = 5;
 
 #[tokio::main]
@@ -42,7 +48,10 @@ async fn main() -> Result<()> {
     };
 
     if strict {
-        println!("strict mode: the newest advertised version must resolve\n");
+        println!(
+            "strict mode: every endpoint must work, and at least one of the \
+             newest {MAX_WALK_BACK} versions must have a build\n"
+        );
     }
 
     let mut failures = 0;
@@ -89,6 +98,7 @@ async fn probe(
         // Strict mode: a version upstream advertises but has no builds for is
         // an upstream quirk; anything else is drift.
         Err(Error::UnsupportedVersion { .. }) => {
+            skipped.push(version.clone());
             walk_back(client, provider, &versions, &mut skipped).await?
         }
         Err(error) => return Err(error),
@@ -114,8 +124,13 @@ async fn probe(
     ))
 }
 
-/// Walks back from the newest version past ones upstream advertises but has no
-/// builds for, recording them in `skipped`.
+/// Walks back past versions upstream advertises but has no builds for,
+/// recording them in `skipped`.
+///
+/// The newest version has already been tried by the caller — that is what put
+/// the first entry in `skipped` — so the walk starts at the one below it and
+/// tries `MAX_WALK_BACK - 1` more, keeping the total number of versions probed
+/// equal to [`MAX_WALK_BACK`].
 async fn walk_back(
     client: &MinecraftClient,
     provider: &str,
@@ -123,7 +138,7 @@ async fn walk_back(
     skipped: &mut Vec<String>,
 ) -> Result<minecraft_core::Build> {
     let mut last_error = None;
-    for version in versions.iter().rev().take(MAX_WALK_BACK) {
+    for version in versions.iter().rev().skip(1).take(MAX_WALK_BACK - 1) {
         match client.latest_build(provider, version.as_str()).await {
             Ok(build) => return Ok(build),
             Err(error @ Error::UnsupportedVersion { .. }) => {

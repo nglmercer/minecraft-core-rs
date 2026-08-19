@@ -61,7 +61,7 @@ client
 ```text
 MinecraftClient
 ├── ProviderRegistry -> VanillaProvider, PaperProvider, ...
-├── HttpClient       -> one shared transport (timeout, user agent, redirects)
+├── HttpClient       -> one shared transport (timeouts, user agent, redirects)
 └── Downloader       -> streaming, atomic .part writes, checksums
 ```
 
@@ -117,9 +117,37 @@ Every download follows the same path:
 
 ## Features
 
+### Timeouts
+
+API calls and artifact downloads are budgeted separately, because one number
+cannot serve both: a total request deadline is right for a JSON endpoint and
+wrong for a 200 MB jar, which would fail simply for taking longer than the
+budget.
+
+| `Timeouts` field | Applies to      | Default                       |
+| ---------------- | --------------- | ----------------------------- |
+| `connect`        | both            | 10s                           |
+| `read`           | both            | 30s, reset by every read      |
+| `api_total`      | API calls       | 30s                           |
+| `download_total` | artifact bodies | none                          |
+
+`read` is a stall detector, not a transfer limit: a slow-but-progressing
+download runs as long as it needs, while a dead connection still fails fast.
+`MinecraftClientBuilder::timeout` sets the API budget; `::timeouts` sets all
+four.
+
+### Retries
+
 Transient failures (HTTP 429, 5xx and transport errors) are retried with
 bounded exponential backoff; 4xx never is. Configure with
 `MinecraftClientBuilder::retry`, or pass `RetryPolicy::NONE` to disable.
+
+The retried unit is the whole operation. An API call retries the send *and*
+the body read, so a reset partway through a JSON payload is covered. A
+download that fails mid-stream is restarted from byte zero into a fresh
+temporary file — resuming with range requests is future work. A digest
+mismatch is never retried: repeating the transfer cannot change what the
+server is serving.
 
 | Feature          | Default | Effect                                        |
 | ---------------- | ------- | --------------------------------------------- |

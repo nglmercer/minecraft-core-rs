@@ -32,6 +32,14 @@ impl Serialize for ProviderId {
     }
 }
 
+/// The one character rule behind both [`ProviderId`] constructors.
+///
+/// Kept as a free `const fn` over bytes so `from_static` (a `const fn`) and
+/// `new` (a runtime fn) literally call the same code.
+const fn is_id_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'.' || byte == b'-' || byte == b'_'
+}
+
 impl ProviderId {
     /// PaperMC's `paper` project.
     pub const PAPER: ProviderId = ProviderId::from_static("paper");
@@ -54,26 +62,29 @@ impl ProviderId {
     /// Arclight.
     pub const ARCLIGHT: ProviderId = ProviderId::from_static("arclight");
 
+    /// Human-readable description of the identifier contract, used in both
+    /// the panic message of [`ProviderId::from_static`] and the error of
+    /// [`ProviderId::new`].
+    const CONTRACT: &'static str = "a ProviderId must be a non-empty ASCII slug of [a-zA-Z0-9._-]";
+
     /// Creates an identifier from a `'static` string without allocating.
     ///
     /// # Panics
     ///
-    /// Panics if `id` is empty or contains an ASCII space or control
-    /// character, upholding the same invariant as [`ProviderId::new`]. In a
-    /// `const` context — the intended use, as in the associated constants
-    /// above — a violation is a compile-time error rather than a panic.
+    /// Panics unless `id` is a valid slug — see [`ProviderId::new`] for the
+    /// exact rule, which both constructors share. In a `const` context — the
+    /// intended use, as in the associated constants above — a violation is a
+    /// compile-time error rather than a panic.
     pub const fn from_static(id: &'static str) -> Self {
-        // `const fn` cannot call the iterator-based checks used by `new`, so
-        // the same rule is expressed over raw bytes.
+        // `const fn` cannot call the iterator-based check used by `new`, so
+        // the identical rule is expressed as a `while` loop over the bytes.
+        // Because the rule is pure ASCII, byte-wise and char-wise validation
+        // cannot diverge.
         let bytes = id.as_bytes();
         assert!(!bytes.is_empty(), "ProviderId must not be empty");
         let mut index = 0;
         while index < bytes.len() {
-            let byte = bytes[index];
-            assert!(
-                byte > 0x20 && byte != 0x7f,
-                "ProviderId must not contain spaces or control characters"
-            );
+            assert!(is_id_byte(bytes[index]), "invalid character in ProviderId");
             index += 1;
         }
         ProviderId(Cow::Borrowed(id))
@@ -81,13 +92,20 @@ impl ProviderId {
 
     /// Creates an identifier from an owned string.
     ///
-    /// Returns [`Error::Invalid`] when empty or containing whitespace.
+    /// An identifier is a non-empty ASCII slug: every byte must be an ASCII
+    /// letter, an ASCII digit, `.`, `-` or `_`. That rule is deliberately
+    /// narrow and purely ASCII so that [`ProviderId::from_static`] can enforce
+    /// exactly the same invariant in `const` context — there is no input one
+    /// constructor accepts and the other rejects.
+    ///
+    /// Returns [`Error::Invalid`] for anything else, including non-ASCII
+    /// whitespace such as `\u{00A0}`.
     pub fn new(id: impl Into<String>) -> Result<Self> {
         let id = id.into();
-        if id.is_empty() || id.chars().any(char::is_whitespace) {
+        if id.is_empty() || !id.as_bytes().iter().copied().all(is_id_byte) {
             return Err(Error::Invalid {
                 kind: "ProviderId",
-                message: format!("`{id}` must be non-empty and whitespace-free"),
+                message: format!("`{id}`: {}", ProviderId::CONTRACT),
             });
         }
         Ok(ProviderId(Cow::Owned(id)))
@@ -415,20 +433,48 @@ mod tests {
 
     use super::*;
 
+    /// Every input the two constructors are asked about, so the agreement
+    /// test below cannot drift out of sync with the individual cases.
+    const ID_CASES: &[(&str, bool)] = &[
+        ("acme", true),
+        ("paper-1", true),
+        ("a.b_c-D9", true),
+        ("", false),
+        ("two words", false),
+        ("tab\there", false),
+        ("null\0byte", false),
+        ("del\u{7f}", false),
+        // Non-ASCII whitespace: the case `from_static` used to wave through.
+        ("foo\u{00A0}bar", false),
+        ("ogham\u{1680}space", false),
+        ("caf\u{e9}", false),
+        ("slash/es", false),
+        ("colon:s", false),
+    ];
+
     #[test]
-    fn from_static_upholds_the_same_invariant() {
-        // Compile-time constants go through the same rule.
-        assert_eq!(ProviderId::from_static("acme").as_str(), "acme");
-        assert!(std::panic::catch_unwind(|| ProviderId::from_static("two words")).is_err());
-        assert!(std::panic::catch_unwind(|| ProviderId::from_static("")).is_err());
+    fn both_constructors_enforce_the_identical_invariant() {
+        for &(id, valid) in ID_CASES {
+            assert_eq!(
+                ProviderId::new(id).is_ok(),
+                valid,
+                "ProviderId::new({id:?}) disagrees with the contract"
+            );
+            // `from_static` needs a `'static` str; the cases are all literals
+            // reachable through the slice, so leaking is unnecessary.
+            let statically = std::panic::catch_unwind(|| ProviderId::from_static(id)).is_ok();
+            assert_eq!(
+                statically, valid,
+                "ProviderId::from_static({id:?}) disagrees with ProviderId::new"
+            );
+        }
     }
 
     #[test]
     fn provider_ids_are_open() -> Result<()> {
         assert_eq!(ProviderId::PAPER.as_str(), "paper");
+        assert_eq!(ProviderId::from_static("acme").as_str(), "acme");
         assert_eq!(ProviderId::new("acme")?.as_str(), "acme");
-        assert!(ProviderId::new("").is_err());
-        assert!(ProviderId::new("two words").is_err());
         Ok(())
     }
 
