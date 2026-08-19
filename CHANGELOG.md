@@ -24,8 +24,25 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   rejected.
 * All test fixtures are now captured verbatim from the live APIs.
 
+* A download whose final rename fails now removes its temporary file, so the
+  no-partial-files guarantee also covers publish failures.
+
+### Added
+
+* `RetryPolicy` with bounded exponential backoff for HTTP 429, 5xx and
+  transport errors, wired into the built-in transport and configurable via
+  `MinecraftClientBuilder::retry`. 4xx responses are never retried.
+* `LICENSE` (MIT), plus `readme`/`documentation` metadata and an `exclude`
+  list so the design doc and CI wiring stay out of the published crate.
+* `smoke --strict`, which fails on any broken endpoint but tolerates (and
+  reports) versions upstream advertises with no builds. A scheduled workflow
+  runs it daily to catch upstream drift.
+
 ### Changed
 
+* `ArtifactHash` fields are private behind `algorithm()` and `value()`, and
+  `ProviderId::from_static` enforces the same rule as `ProviderId::new`, so
+  the validating constructors can no longer be bypassed.
 * `Provider::versions` is contractually oldest-first, like `Provider::builds`;
   every provider normalizes upstream's order.
 * Added the `smoke` example, which resolves the newest build of every provider

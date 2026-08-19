@@ -8,6 +8,11 @@ description = "Fetch and download Minecraft server artifacts (Vanilla, Paper fam
 repository = "https://github.com/nglmercer/minecraft-core-rs"
 keywords = ["minecraft", "server", "paper", "fabric", "downloader"]
 categories = ["api-bindings"]
+readme = "README.md"
+documentation = "https://docs.rs/minecraft-core"
+# The design document and CI wiring are repository artifacts, not part of the
+# published crate. Fixtures stay in so `cargo test` works from the .crate.
+exclude = ["plan.md", ".github/", ".gitignore"]
 
 [dependencies]
 async-trait = "0.1"
@@ -19,7 +24,7 @@ sha2 = "0.10"
 md-5 = "0.10"
 hex = "0.4"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
-tokio = { version = "1", features = ["fs", "io-util"] }
+tokio = { version = "1", features = ["fs", "io-util", "time"] }
 reqwest = { version = "0.12", default-features = false, features = ["stream", "rustls-tls", "charset", "http2"], optional = true }
 tracing = { version = "0.1", optional = true }
 
@@ -27,7 +32,7 @@ tracing = { version = "0.1", optional = true }
 async-trait = "0.1"
 futures-util = "0.3"
 serde_json = "1"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "fs", "io-util"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "fs", "io-util", "time"] }
 
 [features]
 default = ["reqwest-client"]

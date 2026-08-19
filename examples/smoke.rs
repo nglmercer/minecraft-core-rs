@@ -2,15 +2,34 @@
 //! real upstream APIs and prints what it found. Requires network access.
 //!
 //! ```sh
-//! cargo run --example smoke
+//! cargo run --example smoke                    # newest version, with fallback
+//! cargo run --example smoke -- --strict        # no fallback (used by CI)
 //! cargo run --example smoke -- paper 1.21.8
 //! ```
+//!
+//! `--strict` distinguishes two things the loose mode used to conflate:
+//!
+//! * **A broken endpoint** — any transport, API or decoding error — fails
+//!   immediately. This is the drift a scheduled check exists to catch.
+//! * **A version upstream advertises but has no builds for** — Mohist lists
+//!   `1.21.4` and returns `[]` — is reported, and the probe walks back to the
+//!   next-newest version. Only exhausting [`MAX_WALK_BACK`] versions fails.
+//!
+//! Without `--strict`, a failure at the newest version silently falls back to
+//! `1.20.1`, which is friendlier for humans but hides drift.
 
-use minecraft_core::{MinecraftClient, Result};
+use minecraft_core::{Error, MinecraftClient, Result};
+
+/// How many versions back a strict probe will walk past empty ones.
+const MAX_WALK_BACK: usize = 5;
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let mut args = std::env::args().skip(1);
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let strict = args.iter().any(|arg| arg == "--strict");
+    args.retain(|arg| arg != "--strict");
+    let mut args = args.into_iter();
+
     let client = MinecraftClient::builder().build()?;
 
     let cases: Vec<(String, Option<String>)> = match args.next() {
@@ -22,9 +41,13 @@ async fn main() -> Result<()> {
             .collect(),
     };
 
+    if strict {
+        println!("strict mode: the newest advertised version must resolve\n");
+    }
+
     let mut failures = 0;
     for (provider, requested) in cases {
-        match probe(&client, &provider, requested.as_deref()).await {
+        match probe(&client, &provider, requested.as_deref(), strict).await {
             Ok(line) => println!("{line}"),
             Err(error) => {
                 failures += 1;
@@ -44,6 +67,7 @@ async fn probe(
     client: &MinecraftClient,
     provider: &str,
     requested: Option<&str>,
+    strict: bool,
 ) -> Result<String> {
     let versions = client.versions(provider).await?;
     let version = match requested {
@@ -56,12 +80,16 @@ async fn probe(
             .unwrap_or_else(|| "1.20.1".to_owned()),
     };
 
+    let mut skipped = Vec::new();
     let build = match client.latest_build(provider, &version).await {
         Ok(build) => build,
-        Err(_) if requested.is_none() => {
-            // Fall back to a widely supported version for providers whose
-            // newest listed version has no build yet.
-            client.latest_build(provider, "1.20.1").await?
+        Err(error) if requested.is_some() => return Err(error),
+        // Loose mode: fall back to a widely supported version.
+        Err(_) if !strict => client.latest_build(provider, "1.20.1").await?,
+        // Strict mode: a version upstream advertises but has no builds for is
+        // an upstream quirk; anything else is drift.
+        Err(Error::UnsupportedVersion { .. }) => {
+            walk_back(client, provider, &versions, &mut skipped).await?
         }
         Err(error) => return Err(error),
     };
@@ -70,13 +98,43 @@ async fn probe(
         .artifact
         .hash
         .as_ref()
-        .map(|h| h.algorithm.to_string())
+        .map(|h| h.algorithm().to_string())
         .unwrap_or_else(|| "-".to_owned());
+    let note = if skipped.is_empty() {
+        String::new()
+    } else {
+        format!("  (no builds for {})", skipped.join(", "))
+    };
     Ok(format!(
-        "{provider:10} ok    {:>4} versions  {} build {}  [{hash}]  {}",
+        "{provider:10} ok    {:>4} versions  {} build {}  [{hash}]  {}{note}",
         versions.len(),
         build.version,
         build.build_id,
         build.artifact.url
     ))
+}
+
+/// Walks back from the newest version past ones upstream advertises but has no
+/// builds for, recording them in `skipped`.
+async fn walk_back(
+    client: &MinecraftClient,
+    provider: &str,
+    versions: &[minecraft_core::MinecraftVersion],
+    skipped: &mut Vec<String>,
+) -> Result<minecraft_core::Build> {
+    let mut last_error = None;
+    for version in versions.iter().rev().take(MAX_WALK_BACK) {
+        match client.latest_build(provider, version.as_str()).await {
+            Ok(build) => return Ok(build),
+            Err(error @ Error::UnsupportedVersion { .. }) => {
+                skipped.push(version.to_string());
+                last_error = Some(error);
+            }
+            // Not an empty version: a real failure.
+            Err(error) => return Err(error),
+        }
+    }
+    Err(last_error.unwrap_or(Error::UnknownProvider {
+        provider: provider.to_owned(),
+    }))
 }

@@ -399,6 +399,33 @@ async fn client_downloads_a_resolved_build() -> Result<(), Error> {
 }
 
 #[tokio::test]
+async fn a_failed_rename_also_cleans_up() {
+    let dir = temp_dir("rename-failure");
+    // A directory occupies the destination path, so the final rename of the
+    // verified `.part` file cannot succeed.
+    let path = dir.join("server.jar");
+    std::fs::create_dir(&path).expect("occupy destination");
+
+    let error = downloader()
+        .download(
+            &artifact(Some(sha256_of(BODY)), None),
+            &path,
+            &DownloadOptions {
+                force: true,
+                verify: true,
+            },
+        )
+        .await
+        .unwrap_err();
+
+    assert!(matches!(error, Error::Io { .. }), "got {error:?}");
+    assert!(
+        no_partial_files(&dir),
+        "a verified but unpublishable download must not leave a .part file"
+    );
+}
+
+#[tokio::test]
 async fn transport_errors_are_surfaced() {
     let dir = temp_dir("transport-error");
     let path = dir.join("server.jar");

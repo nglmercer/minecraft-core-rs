@@ -49,6 +49,7 @@ mod client;
 pub use client::{DownloadRequest, MinecraftClient, MinecraftClientBuilder, DEFAULT_TIMEOUT};
 pub use download::{Downloader, Progress};
 pub use error::{Error, Result};
+pub use http::RetryPolicy;
 pub use model::{
     Artifact, ArtifactHash, ArtifactKind, Build, BuildId, DownloadOptions, DownloadResult,
     HashAlgorithm, MinecraftVersion, ProviderId,

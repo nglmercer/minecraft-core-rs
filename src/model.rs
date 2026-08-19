@@ -34,28 +34,48 @@ impl Serialize for ProviderId {
 
 impl ProviderId {
     /// PaperMC's `paper` project.
-    pub const PAPER: ProviderId = ProviderId(Cow::Borrowed("paper"));
+    pub const PAPER: ProviderId = ProviderId::from_static("paper");
     /// PaperMC's `velocity` proxy project.
-    pub const VELOCITY: ProviderId = ProviderId(Cow::Borrowed("velocity"));
+    pub const VELOCITY: ProviderId = ProviderId::from_static("velocity");
     /// PaperMC's `folia` project.
-    pub const FOLIA: ProviderId = ProviderId(Cow::Borrowed("folia"));
+    pub const FOLIA: ProviderId = ProviderId::from_static("folia");
     /// PaperMC's `waterfall` proxy project.
-    pub const WATERFALL: ProviderId = ProviderId(Cow::Borrowed("waterfall"));
+    pub const WATERFALL: ProviderId = ProviderId::from_static("waterfall");
     /// Purpur.
-    pub const PURPUR: ProviderId = ProviderId(Cow::Borrowed("purpur"));
+    pub const PURPUR: ProviderId = ProviderId::from_static("purpur");
     /// Mojang vanilla servers.
-    pub const VANILLA: ProviderId = ProviderId(Cow::Borrowed("vanilla"));
+    pub const VANILLA: ProviderId = ProviderId::from_static("vanilla");
     /// Fabric loader based servers.
-    pub const FABRIC: ProviderId = ProviderId(Cow::Borrowed("fabric"));
+    pub const FABRIC: ProviderId = ProviderId::from_static("fabric");
     /// Minecraft Forge.
-    pub const FORGE: ProviderId = ProviderId(Cow::Borrowed("forge"));
+    pub const FORGE: ProviderId = ProviderId::from_static("forge");
     /// Mohist.
-    pub const MOHIST: ProviderId = ProviderId(Cow::Borrowed("mohist"));
+    pub const MOHIST: ProviderId = ProviderId::from_static("mohist");
     /// Arclight.
-    pub const ARCLIGHT: ProviderId = ProviderId(Cow::Borrowed("arclight"));
+    pub const ARCLIGHT: ProviderId = ProviderId::from_static("arclight");
 
     /// Creates an identifier from a `'static` string without allocating.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `id` is empty or contains an ASCII space or control
+    /// character, upholding the same invariant as [`ProviderId::new`]. In a
+    /// `const` context — the intended use, as in the associated constants
+    /// above — a violation is a compile-time error rather than a panic.
     pub const fn from_static(id: &'static str) -> Self {
+        // `const fn` cannot call the iterator-based checks used by `new`, so
+        // the same rule is expressed over raw bytes.
+        let bytes = id.as_bytes();
+        assert!(!bytes.is_empty(), "ProviderId must not be empty");
+        let mut index = 0;
+        while index < bytes.len() {
+            let byte = bytes[index];
+            assert!(
+                byte > 0x20 && byte != 0x7f,
+                "ProviderId must not contain spaces or control characters"
+            );
+            index += 1;
+        }
         ProviderId(Cow::Borrowed(id))
     }
 
@@ -243,17 +263,32 @@ impl fmt::Display for HashAlgorithm {
 }
 
 /// A digest together with the algorithm that produced it.
+///
+/// Construct one with [`ArtifactHash::new`], which validates the digest's
+/// shape; read it back with [`ArtifactHash::algorithm`] and
+/// [`ArtifactHash::value`].
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "RawArtifactHash")]
 pub struct ArtifactHash {
-    /// Algorithm used.
-    pub algorithm: HashAlgorithm,
-    /// Lowercase hexadecimal digest.
-    pub value: String,
+    algorithm: HashAlgorithm,
+    value: String,
 }
 
 impl ArtifactHash {
+    /// The algorithm that produced the digest.
+    pub fn algorithm(&self) -> HashAlgorithm {
+        self.algorithm
+    }
+
+    /// The digest, as lowercase hexadecimal.
+    pub fn value(&self) -> &str {
+        &self.value
+    }
+
     /// Creates a hash, normalizing the digest to lowercase hex.
+    ///
+    /// This is the only way to build an `ArtifactHash`: the fields are private
+    /// so a digest that does not match its algorithm cannot be constructed.
     ///
     /// Returns [`Error::Invalid`] when the value is not hexadecimal or has the
     /// wrong length for `algorithm`.
@@ -381,6 +416,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn from_static_upholds_the_same_invariant() {
+        // Compile-time constants go through the same rule.
+        assert_eq!(ProviderId::from_static("acme").as_str(), "acme");
+        assert!(std::panic::catch_unwind(|| ProviderId::from_static("two words")).is_err());
+        assert!(std::panic::catch_unwind(|| ProviderId::from_static("")).is_err());
+    }
+
+    #[test]
     fn provider_ids_are_open() -> Result<()> {
         assert_eq!(ProviderId::PAPER.as_str(), "paper");
         assert_eq!(ProviderId::new("acme")?.as_str(), "acme");
@@ -426,8 +469,8 @@ mod tests {
             HashAlgorithm::Sha1,
             "0123456789ABCDEF0123456789abcdef01234567",
         )?;
-        assert_eq!(hash.value, "0123456789abcdef0123456789abcdef01234567");
-        assert_eq!(hash.to_string(), format!("sha1:{}", hash.value));
+        assert_eq!(hash.value(), "0123456789abcdef0123456789abcdef01234567");
+        assert_eq!(hash.to_string(), format!("sha1:{}", hash.value()));
 
         // Wrong length for the algorithm.
         assert!(ArtifactHash::new(HashAlgorithm::Sha256, "abc").is_err());
@@ -455,7 +498,7 @@ mod tests {
             r#"{"algorithm":"sha1","value":"0123456789ABCDEF0123456789abcdef01234567"}"#,
         )
         .expect("valid hash");
-        assert_eq!(hash.value, "0123456789abcdef0123456789abcdef01234567");
+        assert_eq!(hash.value(), "0123456789abcdef0123456789abcdef01234567");
     }
 
     #[test]

@@ -37,8 +37,8 @@ async fn vanilla_lists_versions_and_resolves_the_server_artifact() -> Result<(),
     assert_eq!(build.artifact.size, Some(57555044));
     assert_eq!(build.artifact.kind, ArtifactKind::Binary);
     let hash = build.artifact.hash.as_ref().expect("sha1 from manifest");
-    assert_eq!(hash.algorithm, HashAlgorithm::Sha1);
-    assert_eq!(hash.value, "6bce4ef400e4efaa63a13d5e6f6b500be969ef81");
+    assert_eq!(hash.algorithm(), HashAlgorithm::Sha1);
+    assert_eq!(hash.value(), "6bce4ef400e4efaa63a13d5e6f6b500be969ef81");
     assert_eq!(
         build.published_at.as_deref(),
         Some("2025-07-17T12:04:02+00:00")
@@ -128,7 +128,7 @@ async fn paper_sorts_builds_and_skips_non_server_downloads() -> Result<(), Error
     );
     assert_eq!(latest.artifact.size, Some(52_811_717));
     let hash = latest.artifact.hash.as_ref().expect("sha256");
-    assert_eq!(hash.algorithm, HashAlgorithm::Sha256);
+    assert_eq!(hash.algorithm(), HashAlgorithm::Sha256);
     Ok(())
 }
 
@@ -196,7 +196,7 @@ async fn purpur_hydrates_the_md5_of_the_newest_build_only() -> Result<(), Error>
 
     let latest = &builds[2];
     let hash = latest.artifact.hash.as_ref().expect("md5");
-    assert_eq!(hash.algorithm, HashAlgorithm::Md5);
+    assert_eq!(hash.algorithm(), HashAlgorithm::Md5);
     assert_eq!(
         latest.artifact.url,
         "https://api.purpurmc.org/v2/purpur/1.21.8/2497/download"
@@ -341,7 +341,7 @@ async fn mohist_normalizes_builds() -> Result<(), Error> {
         "https://api.mohistmc.com/project/mohist/1.20.1/builds/471/download"
     );
     assert_eq!(
-        latest.artifact.hash.as_ref().map(|h| h.algorithm),
+        latest.artifact.hash.as_ref().map(|h| h.algorithm()),
         Some(HashAlgorithm::Sha256)
     );
     // Build 424 publishes no digest.

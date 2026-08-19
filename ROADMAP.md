@@ -22,6 +22,10 @@ their acceptance criteria (`cargo fmt --check`, `cargo clippy --all-targets
 * [x] Validating constructors, unit tests.
 * [x] Serde routed through the validating constructors, so deserialization
   cannot produce a value the constructor would reject.
+* [x] Invariants cannot be bypassed by construction either: `ArtifactHash`
+  fields are private behind `algorithm()`/`value()`, and
+  `ProviderId::from_static` applies the same rule as `new` (a compile-time
+  error in `const` context).
 
 ## M3 — Provider architecture and HTTP
 
@@ -35,7 +39,8 @@ their acceptance criteria (`cargo fmt --check`, `cargo clippy --all-targets
   validation, JSON decoding helpers, `MockHttpClient` for tests.
 * [x] Ordering contract for non-numeric build ids specified on
   `Provider::builds` and covered by custom-provider tests.
-* [ ] Retry transient 429/5xx with backoff.
+* [x] Bounded retry with exponential backoff for 429/5xx and transport errors
+  (`RetryPolicy`, `MinecraftClientBuilder::retry`); 4xx is never retried.
 
 ## M4 — Providers
 
@@ -69,6 +74,8 @@ their acceptance criteria (`cargo fmt --check`, `cargo clippy --all-targets
   destination cannot truncate each other.
 * [x] `verify(false)` has the same meaning for existing and new files
   (size-based reuse, never hashing).
+* [x] A failed final rename also removes the temporary file, so "a failed
+  download leaves no file behind" holds for publish failures too.
 * [x] Progress callback; no printing from library code.
 
 ## M6 — Live verification
@@ -78,7 +85,8 @@ their acceptance criteria (`cargo fmt --check`, `cargo clippy --all-targets
   providers against real endpoints.
 * [x] End-to-end download verified against a real 52 MB Paper artifact
   (digest matched; second run reused the file).
-* [ ] Periodic upstream-drift check in CI (a scheduled job running `smoke`).
+* [x] Scheduled upstream-drift check (`.github/workflows/drift.yml`) running
+  `cargo run --example smoke -- --strict` daily.
 
 ## M6b — Parity
 
@@ -92,7 +100,9 @@ their acceptance criteria (`cargo fmt --check`, `cargo clippy --all-targets
   changelog, contribution rules (`AGENTS.md`).
 * [x] CI runs on the default branch (`main`).
 * [ ] `#![deny(missing_docs)]` (currently `warn`).
-* [ ] `cargo package` and packaged-file inspection.
+* [x] `cargo package` inspected: `plan.md`, `.github/` and `.gitignore`
+  excluded, `LICENSE` added, and the packaged crate builds and passes its
+  whole suite standalone (63 KiB compressed).
 * [ ] Release workflow / publish to crates.io.
 
 ## M8 — Next
@@ -111,6 +121,10 @@ their acceptance criteria (`cargo fmt --check`, `cargo clippy --all-targets
 * **Purpur timestamps.** `timestamp` is epoch milliseconds, not RFC 3339, and
   is currently passed through as a decimal string in `published_at`. Decide on
   a typed timestamp before 1.0.
+* **Mohist advertises versions with no builds.** `1.21.4` and `1.21.1` are
+  listed by `/versions` but `/builds` returns `[]`, which surfaces as
+  `UnsupportedVersion`. The strict smoke mode walks back past such versions and
+  reports them rather than failing.
 * **Mohist API stability.** `api.mohistmc.com` intermittently answers HTTP 500
   and its endpoints are undocumented (they were recovered from the official
   download page's JavaScript). Fields are modelled leniently; the

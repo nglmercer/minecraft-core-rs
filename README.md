@@ -99,7 +99,8 @@ Every download follows the same path:
 ```
 
 * The artifact is never buffered in memory.
-* A failed or mismatched download leaves no file behind — not even a partial one.
+* A failed or mismatched download leaves no file behind — not even a partial
+  one, and not even when the final rename itself fails.
 * Temporary names are unique per call, so concurrent downloads to the same
   destination cannot truncate each other; each rename is atomic.
 * `Content-Length` and the provider-advertised size are checked independently
@@ -115,6 +116,10 @@ Every download follows the same path:
 * Progress is reported through a callback; the library never prints.
 
 ## Features
+
+Transient failures (HTTP 429, 5xx and transport errors) are retried with
+bounded exponential backoff; 4xx never is. Configure with
+`MinecraftClientBuilder::retry`, or pass `RetryPolicy::NONE` to disable.
 
 | Feature          | Default | Effect                                        |
 | ---------------- | ------- | --------------------------------------------- |
@@ -132,6 +137,7 @@ cargo run --example download_server -- paper 1.21.8 ./server/server.jar
 
 # Live check: resolve the newest build of every provider against real APIs
 cargo run --example smoke
+cargo run --example smoke -- --strict   # what the scheduled CI job runs
 ```
 
 ## Development

@@ -1,0 +1,18 @@
+name: Upstream drift
+
+# Fixture tests cannot notice an upstream endpoint disappearing — that is how
+# the PaperMC v2 sunset went unnoticed. This job talks to the real APIs.
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # Strict: the newest advertised version of every provider must resolve.
+      - run: cargo run --example smoke -- --strict

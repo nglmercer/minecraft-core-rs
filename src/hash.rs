@@ -48,10 +48,8 @@ impl Hasher {
             State::Sha256(h) => hex::encode(h.finalize()),
             State::Md5(h) => hex::encode(h.finalize()),
         };
-        ArtifactHash {
-            algorithm: self.algorithm,
-            value,
-        }
+        ArtifactHash::new(self.algorithm, value)
+            .unwrap_or_else(|_| unreachable!("a computed digest always matches its algorithm"))
     }
 }
 
@@ -79,5 +77,6 @@ pub async fn hash_file(path: &std::path::Path, algorithm: HashAlgorithm) -> Resu
 
 /// Compares two digests of the same algorithm, case-insensitively.
 pub fn matches(expected: &ArtifactHash, actual: &ArtifactHash) -> bool {
-    expected.algorithm == actual.algorithm && expected.value.eq_ignore_ascii_case(&actual.value)
+    expected.algorithm() == actual.algorithm()
+        && expected.value().eq_ignore_ascii_case(actual.value())
 }

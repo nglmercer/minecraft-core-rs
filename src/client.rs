@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use crate::download::{Downloader, ProgressCallback};
 use crate::error::{Error, Result};
-use crate::http::HttpClient;
+use crate::http::{HttpClient, RetryPolicy};
 use crate::model::{Build, DownloadOptions, DownloadResult, MinecraftVersion, ProviderId};
 use crate::providers::{Provider, ProviderContext, ProviderRegistry};
 
@@ -225,6 +225,7 @@ pub struct MinecraftClientBuilder {
     registry: Option<ProviderRegistry>,
     timeout: Option<Duration>,
     user_agent: Option<String>,
+    retry: Option<RetryPolicy>,
     on_progress: Option<ProgressCallback>,
 }
 
@@ -233,6 +234,7 @@ impl std::fmt::Debug for MinecraftClientBuilder {
         f.debug_struct("MinecraftClientBuilder")
             .field("timeout", &self.timeout)
             .field("user_agent", &self.user_agent)
+            .field("retry", &self.retry)
             .finish_non_exhaustive()
     }
 }
@@ -265,6 +267,13 @@ impl MinecraftClientBuilder {
         self
     }
 
+    /// Retry policy for the built-in transport. Defaults to
+    /// [`RetryPolicy::default`]; pass [`RetryPolicy::NONE`] to disable.
+    pub fn retry(mut self, retry: RetryPolicy) -> Self {
+        self.retry = Some(retry);
+        self
+    }
+
     /// User agent for the built-in transport.
     pub fn user_agent(mut self, user_agent: impl Into<String>) -> Self {
         self.user_agent = Some(user_agent.into());
@@ -289,6 +298,7 @@ impl MinecraftClientBuilder {
                 self.user_agent
                     .as_deref()
                     .unwrap_or(crate::http::DEFAULT_USER_AGENT),
+                self.retry.unwrap_or_default(),
             )?,
         };
         let mut downloader = Downloader::new(Arc::clone(&http));
@@ -306,14 +316,22 @@ impl MinecraftClientBuilder {
 }
 
 #[cfg(feature = "reqwest-client")]
-fn default_http(timeout: Duration, user_agent: &str) -> Result<Arc<dyn HttpClient>> {
-    Ok(Arc::new(crate::http::ReqwestClient::new(
-        timeout, user_agent,
+fn default_http(
+    timeout: Duration,
+    user_agent: &str,
+    retry: RetryPolicy,
+) -> Result<Arc<dyn HttpClient>> {
+    Ok(Arc::new(crate::http::ReqwestClient::with_retry(
+        timeout, user_agent, retry,
     )?))
 }
 
 #[cfg(not(feature = "reqwest-client"))]
-fn default_http(_timeout: Duration, _user_agent: &str) -> Result<Arc<dyn HttpClient>> {
+fn default_http(
+    _timeout: Duration,
+    _user_agent: &str,
+    _retry: RetryPolicy,
+) -> Result<Arc<dyn HttpClient>> {
     Err(Error::Invalid {
         kind: "MinecraftClient",
         message: "no HTTP client: enable the `reqwest-client` feature or call \

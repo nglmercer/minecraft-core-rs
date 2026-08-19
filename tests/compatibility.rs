@@ -83,8 +83,8 @@ fn normalize(build: &Build) -> serde_json::Value {
         "build_id": build.build_id.as_str(),
         "artifact_name": build.artifact.name,
         "url": build.artifact.url,
-        "checksum": build.artifact.hash.as_ref().map(|h| h.value.clone()),
-        "checksum_algorithm": build.artifact.hash.as_ref().map(|h| h.algorithm.to_string()),
+        "checksum": build.artifact.hash.as_ref().map(|h| h.value().to_owned()),
+        "checksum_algorithm": build.artifact.hash.as_ref().map(|h| h.algorithm().to_string()),
         "kind": match build.artifact.kind {
             ArtifactKind::Binary => "binary",
             ArtifactKind::Installer => "installer",

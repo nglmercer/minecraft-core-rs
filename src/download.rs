@@ -105,9 +105,14 @@ impl Downloader {
             }
         };
 
-        tokio::fs::rename(&part_path, path)
-            .await
-            .map_err(|e| Error::io(path.display(), e))?;
+        if let Err(error) = tokio::fs::rename(&part_path, path).await {
+            // The bytes are verified but could not be published. Clean up, so
+            // the "a failed download leaves no file behind" guarantee holds
+            // for rename failures too (cross-device moves, permissions, a
+            // destination replaced by a directory).
+            let _ = tokio::fs::remove_file(&part_path).await;
+            return Err(Error::io(path.display(), error));
+        }
 
         Ok(DownloadResult {
             path: path.to_path_buf(),
@@ -138,7 +143,7 @@ impl Downloader {
 
         match expected_hash {
             Some(expected) => {
-                let actual = hash::hash_file(path, expected.algorithm).await?;
+                let actual = hash::hash_file(path, expected.algorithm()).await?;
                 if hash::matches(expected, &actual) {
                     Ok(Some(DownloadResult {
                         path: path.to_path_buf(),
@@ -182,7 +187,7 @@ impl Downloader {
             .hash
             .as_ref()
             .filter(|_| options.verify)
-            .map(|expected| Hasher::new(expected.algorithm));
+            .map(|expected| Hasher::new(expected.algorithm()));
         let mut written: u64 = 0;
 
         while let Some(chunk) = response.body.next().await {
@@ -226,9 +231,9 @@ impl Downloader {
                 let actual = hasher.finish();
                 if !hash::matches(expected, &actual) {
                     return Err(Error::HashMismatch {
-                        algorithm: expected.algorithm,
-                        expected: expected.value.clone(),
-                        actual: actual.value,
+                        algorithm: expected.algorithm(),
+                        expected: expected.value().to_owned(),
+                        actual: actual.value().to_owned(),
                     });
                 }
                 Some(actual)
@@ -247,7 +252,7 @@ pub async fn verify_file(artifact: &Artifact, path: &Path) -> Result<bool> {
     let Some(expected) = &artifact.hash else {
         return Ok(false);
     };
-    let actual = hash::hash_file(path, expected.algorithm).await?;
+    let actual = hash::hash_file(path, expected.algorithm()).await?;
     Ok(hash::matches(expected, &actual))
 }
 
