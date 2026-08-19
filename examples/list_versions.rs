@@ -13,13 +13,14 @@ async fn main() -> Result<()> {
         .unwrap_or_else(|| "paper".to_owned());
     let client = MinecraftClient::builder().build()?;
 
+    // `versions()` is oldest first, so the newest entries are at the end.
     let versions = client.versions(&provider).await?;
     println!("{provider}: {} versions", versions.len());
     for version in versions.iter().rev().take(10) {
         println!("  {version}");
     }
 
-    if let Some(newest) = versions.first() {
+    if let Some(newest) = versions.last() {
         let build = client.latest_build(&provider, newest.as_str()).await?;
         println!(
             "latest build for {newest}: {} -> {}",
