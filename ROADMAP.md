@@ -1,0 +1,102 @@
+# Roadmap
+
+Status of the Rust implementation. Checked items have passing tests and satisfy
+their acceptance criteria (`cargo fmt --check`, `cargo clippy --all-targets
+--all-features -- -D warnings`, `cargo test`).
+
+## M1 — Foundation
+
+* [x] Crate bootstrap, `rustfmt.toml`, strict Clippy (`unwrap_used`,
+  `expect_used`, `missing_docs`), CI on Linux/Windows/macOS.
+* [x] MSRV policy: **1.75**, checked in CI.
+* [x] Crate-level docs and module conventions.
+* [x] Structured error type (`error::Error`) covering unknown provider,
+  unsupported version, build not found, HTTP, API, invalid response, IO, hash
+  mismatch and size mismatch.
+
+## M2 — Domain model
+
+* [x] `ProviderId` (open newtype, not an enum), `MinecraftVersion`, `BuildId`.
+* [x] `Artifact`, `ArtifactHash`, `ArtifactKind`, `Build`.
+* [x] `DownloadOptions`, `DownloadResult`.
+* [x] Validating constructors, serde support, unit tests.
+
+## M3 — Provider architecture and HTTP
+
+* [x] `Provider` trait limited to `versions()` / `builds()`.
+* [x] `ProviderContext`, `ProviderRegistry`, custom provider registration.
+* [x] `MinecraftClient`: `versions`, `builds`, `build`, `latest_build`.
+* [x] One deterministic ordering rule (numeric build ids ascending;
+  non-numeric ids keep provider order and sort last) — replaces each provider
+  inventing its own "latest".
+* [x] Shared HTTP layer: timeout, user agent, redirect limit, status
+  validation, JSON decoding helpers, `MockHttpClient` for tests.
+* [ ] Retry transient 429/5xx with backoff.
+
+## M4 — Providers
+
+* [x] Vanilla (manifest caching, SHA-1, size).
+* [x] Paper family: `paper`, `velocity`, `folia`, `waterfall` from one
+  implementation, SHA-256, explicit sorting.
+* [x] Purpur — see TODO below on per-build digests.
+* [x] Fabric, with the loader/installer pair modelled as `FabricBuildId`
+  (`<loader>+<installer>`) instead of pretending the loader version is a build.
+* [x] Forge, restricted to Minecraft 1.12+ with the range documented in the
+  module and README rather than silently constructing URLs.
+* [x] Mohist (skips builds without a download URL).
+* [x] Arclight: pure tag/asset parsers (`minecraft_version_from_asset`,
+  `minecraft_version_from_tag`, `select_server_asset`), prerelease exclusion,
+  pagination and GitHub rate-limit reporting.
+* [ ] Magma — intentionally out of 0.1: no stable source or API.
+
+## M5 — Download engine
+
+* [x] Streaming download, never buffering the artifact in memory.
+* [x] Atomic `.part` write plus rename; partial files cleaned up on failure.
+* [x] SHA-1 / SHA-256 / MD5 verification while streaming.
+* [x] Existing-file reuse, `force` overwrite, `verify_file`.
+* [x] `Content-Length` verification.
+* [x] Progress callback; no printing from library code.
+
+## M6 — Parity
+
+* [x] Normalized-output matrix over every provider in
+  `tests/fixtures/compatibility.json`, regenerated with
+  `cargo test --test compatibility -- --ignored bless_matrix`.
+
+## M7 — Release quality
+
+* [x] README with provider support matrix, examples, crates.io metadata,
+  changelog, contribution rules (`AGENTS.md`).
+* [ ] `#![deny(missing_docs)]` (currently `warn`).
+* [ ] Release workflow / publish to crates.io.
+
+## M8 — Next
+
+* [ ] Response caching across client instances.
+* [ ] `tracing` instrumentation behind the existing feature flag.
+* [ ] Cancellation-safe downloads with resume (`Range` requests).
+* [ ] Magma, once an API exists.
+
+## TODOs / known ambiguities
+
+* **Purpur digests.** The list endpoint (`/v2/purpur/{version}`) returns build
+  ids only; MD5 lives on `/v2/purpur/{version}/{build}`. To keep listing to a
+  single request, only the newest build's digest is hydrated. Fixtures:
+  `tests/fixtures/purpur/1.21.8.json`, `1.21.8-2419.json`.
+* **Purpur timestamps.** `timestamp` is epoch milliseconds, not RFC 3339, and
+  is currently passed through as a decimal string in `published_at`. Decide on
+  a typed timestamp before 1.0.
+* **Mohist API shape.** Fields are modelled leniently (`serde(default)`)
+  because the upstream payload is undocumented; builds without a `url` are
+  skipped rather than reconstructed. Fixture:
+  `tests/fixtures/mohist/builds-1.20.1.json` includes such a build.
+* **Forge digests.** Forge publishes `.sha1` sidecar files rather than digests
+  in `promotions_slim.json`, so Forge builds carry no hash. Fetching sidecars
+  is a candidate for M8.
+* **Fabric digests.** The Fabric meta server generates the launcher on demand
+  and advertises no digest, so Fabric downloads are verified by length only.
+* **`published_at` typing.** Providers return whatever upstream gives
+  (RFC 3339 for Mojang/Paper/GitHub, epoch millis for Purpur/Mohist). A typed
+  timestamp is deliberately deferred to avoid a `chrono`/`time` dependency in
+  0.1.

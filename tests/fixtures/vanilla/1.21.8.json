@@ -1,0 +1,15 @@
+{
+  "id": "1.21.8",
+  "downloads": {
+    "server": {
+      "sha1": "0123456789abcdef0123456789abcdef01234567",
+      "size": 56789012,
+      "url": "https://piston-data.mojang.com/v1/objects/0123456789abcdef0123456789abcdef01234567/server.jar"
+    },
+    "client": {
+      "sha1": "89abcdef0123456789abcdef0123456789abcdef",
+      "size": 26789012,
+      "url": "https://piston-data.mojang.com/v1/objects/client.jar"
+    }
+  }
+}

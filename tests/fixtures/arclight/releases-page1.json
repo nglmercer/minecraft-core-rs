@@ -1,0 +1,33 @@
+[
+  {
+    "tag_name": "1.20.1/1.0.3",
+    "published_at": "2024-05-01T00:00:00Z",
+    "prerelease": false,
+    "assets": [
+      { "name": "arclight-forge-1.20.1-1.0.3-sources.jar", "browser_download_url": "https://example.invalid/sources.jar", "size": 100 },
+      { "name": "arclight-forge-1.20.1-1.0.3.jar", "browser_download_url": "https://example.invalid/arclight-forge-1.20.1-1.0.3.jar", "size": 54321 }
+    ]
+  },
+  {
+    "tag_name": "Trials/1.21",
+    "published_at": "2024-06-01T00:00:00Z",
+    "prerelease": true,
+    "assets": [
+      { "name": "arclight-forge-1.21-1.0.4.jar", "browser_download_url": "https://example.invalid/trial.jar", "size": 10 }
+    ]
+  },
+  {
+    "tag_name": "1.20.1/1.0.2",
+    "published_at": "2024-04-01T00:00:00Z",
+    "prerelease": false,
+    "assets": [
+      { "name": "arclight-1.20.1-1.0.2.jar", "browser_download_url": "https://example.invalid/arclight-1.20.1-1.0.2.jar", "size": 54000 }
+    ]
+  },
+  {
+    "tag_name": "nightly",
+    "published_at": "2024-03-01T00:00:00Z",
+    "prerelease": false,
+    "assets": []
+  }
+]

@@ -1,0 +1,21 @@
+{
+  "builds": [
+    {
+      "number": 730,
+      "gitSha": "abcdef1",
+      "forgeVersion": "47.2.0",
+      "fileMd5": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "url": "https://mohistmc.com/api/v2/projects/mohist/1.20.1/builds/730/download",
+      "createdAt": 1700000000000
+    },
+    {
+      "number": 731,
+      "gitSha": "abcdef2",
+      "forgeVersion": "47.2.0",
+      "fileMd5": null,
+      "url": "https://mohistmc.com/api/v2/projects/mohist/1.20.1/builds/731/download",
+      "createdAt": 1700100000000
+    },
+    { "number": 732, "gitSha": "abcdef3", "forgeVersion": "47.2.0" }
+  ]
+}

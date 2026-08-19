@@ -1,0 +1,23 @@
+{
+  "latest": { "release": "1.21.8", "snapshot": "1.21.8" },
+  "versions": [
+    {
+      "id": "1.21.8",
+      "type": "release",
+      "url": "https://piston-meta.mojang.com/v1/packages/abc/1.21.8.json",
+      "releaseTime": "2025-07-17T10:00:00+00:00"
+    },
+    {
+      "id": "24w14a",
+      "type": "snapshot",
+      "url": "https://piston-meta.mojang.com/v1/packages/def/24w14a.json",
+      "releaseTime": "2024-04-01T12:00:00+00:00"
+    },
+    {
+      "id": "1.5.2",
+      "type": "release",
+      "url": "https://piston-meta.mojang.com/v1/packages/ghi/1.5.2.json",
+      "releaseTime": "2013-04-25T15:45:00+00:00"
+    }
+  ]
+}

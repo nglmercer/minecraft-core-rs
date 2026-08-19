@@ -1,0 +1,42 @@
+[package]
+name = "minecraft-core"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+license = "MIT"
+description = "Fetch and download Minecraft server artifacts (Vanilla, Paper family, Purpur, Fabric, Forge, Mohist, Arclight)"
+repository = "https://github.com/nglmercer/minecraft-core-rs"
+keywords = ["minecraft", "server", "paper", "fabric", "downloader"]
+categories = ["api-bindings"]
+
+[dependencies]
+async-trait = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+sha1 = "0.10"
+sha2 = "0.10"
+md-5 = "0.10"
+hex = "0.4"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+tokio = { version = "1", features = ["fs", "io-util"] }
+reqwest = { version = "0.12", default-features = false, features = ["stream", "rustls-tls", "charset", "http2"], optional = true }
+tracing = { version = "0.1", optional = true }
+
+[dev-dependencies]
+async-trait = "0.1"
+futures-util = "0.3"
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "fs", "io-util"] }
+
+[features]
+default = ["reqwest-client"]
+reqwest-client = ["dep:reqwest"]
+tracing = ["dep:tracing"]
+
+[lints.rust]
+missing_docs = "warn"
+
+[lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"

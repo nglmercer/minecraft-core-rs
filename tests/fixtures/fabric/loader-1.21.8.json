@@ -1,0 +1,4 @@
+[
+  { "loader": { "separator": ".", "build": 17, "version": "0.17.0-beta.1", "stable": false } },
+  { "loader": { "separator": ".", "build": 16, "version": "0.16.14", "stable": true } }
+]

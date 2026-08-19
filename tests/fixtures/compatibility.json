@@ -1,0 +1,112 @@
+[
+  {
+    "artifact_name": "minecraft_server.1.21.8.jar",
+    "build_id": "1.21.8",
+    "checksum": "0123456789abcdef0123456789abcdef01234567",
+    "checksum_algorithm": "sha1",
+    "kind": "binary",
+    "provider": "vanilla",
+    "size": 56789012,
+    "url": "https://piston-data.mojang.com/v1/objects/0123456789abcdef0123456789abcdef01234567/server.jar",
+    "version": "1.21.8"
+  },
+  {
+    "artifact_name": "paper-1.21.8-12.jar",
+    "build_id": "12",
+    "checksum": "2222222222222222222222222222222222222222222222222222222222222222",
+    "checksum_algorithm": "sha256",
+    "kind": "binary",
+    "provider": "paper",
+    "size": null,
+    "url": "https://api.papermc.io/v2/projects/paper/versions/1.21.8/builds/12/downloads/paper-1.21.8-12.jar",
+    "version": "1.21.8"
+  },
+  {
+    "artifact_name": "paper-1.21.8-12.jar",
+    "build_id": "12",
+    "checksum": "2222222222222222222222222222222222222222222222222222222222222222",
+    "checksum_algorithm": "sha256",
+    "kind": "binary",
+    "provider": "velocity",
+    "size": null,
+    "url": "https://api.papermc.io/v2/projects/velocity/versions/1.21.8/builds/12/downloads/paper-1.21.8-12.jar",
+    "version": "1.21.8"
+  },
+  {
+    "artifact_name": "paper-1.21.8-12.jar",
+    "build_id": "12",
+    "checksum": "2222222222222222222222222222222222222222222222222222222222222222",
+    "checksum_algorithm": "sha256",
+    "kind": "binary",
+    "provider": "folia",
+    "size": null,
+    "url": "https://api.papermc.io/v2/projects/folia/versions/1.21.8/builds/12/downloads/paper-1.21.8-12.jar",
+    "version": "1.21.8"
+  },
+  {
+    "artifact_name": "paper-1.21.8-12.jar",
+    "build_id": "12",
+    "checksum": "2222222222222222222222222222222222222222222222222222222222222222",
+    "checksum_algorithm": "sha256",
+    "kind": "binary",
+    "provider": "waterfall",
+    "size": null,
+    "url": "https://api.papermc.io/v2/projects/waterfall/versions/1.21.8/builds/12/downloads/paper-1.21.8-12.jar",
+    "version": "1.21.8"
+  },
+  {
+    "artifact_name": "purpur-1.21.8-2419.jar",
+    "build_id": "2419",
+    "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "checksum_algorithm": "md5",
+    "kind": "binary",
+    "provider": "purpur",
+    "size": null,
+    "url": "https://api.purpurmc.org/v2/purpur/1.21.8/2419/download",
+    "version": "1.21.8"
+  },
+  {
+    "artifact_name": "fabric-server-mc.1.21.8-loader.0.16.14-launcher.1.0.3.jar",
+    "build_id": "0.16.14+1.0.3",
+    "checksum": null,
+    "checksum_algorithm": null,
+    "kind": "binary",
+    "provider": "fabric",
+    "size": null,
+    "url": "https://meta.fabricmc.net/v2/versions/loader/1.21.8/0.16.14/1.0.3/server/jar",
+    "version": "1.21.8"
+  },
+  {
+    "artifact_name": "forge-1.20.1-47.4.0-installer.jar",
+    "build_id": "47.4.0-latest",
+    "checksum": null,
+    "checksum_algorithm": null,
+    "kind": "installer",
+    "provider": "forge",
+    "size": null,
+    "url": "https://maven.minecraftforge.net/net/minecraftforge/forge/1.20.1-47.4.0/forge-1.20.1-47.4.0-installer.jar",
+    "version": "1.20.1"
+  },
+  {
+    "artifact_name": "mohist-1.20.1-731-server.jar",
+    "build_id": "731",
+    "checksum": null,
+    "checksum_algorithm": null,
+    "kind": "binary",
+    "provider": "mohist",
+    "size": null,
+    "url": "https://mohistmc.com/api/v2/projects/mohist/1.20.1/builds/731/download",
+    "version": "1.20.1"
+  },
+  {
+    "artifact_name": "arclight-forge-1.20.1-1.0.3.jar",
+    "build_id": "1.20.1/1.0.3",
+    "checksum": null,
+    "checksum_algorithm": null,
+    "kind": "binary",
+    "provider": "arclight",
+    "size": 54321,
+    "url": "https://example.invalid/arclight-forge-1.20.1-1.0.3.jar",
+    "version": "1.20.1"
+  }
+]

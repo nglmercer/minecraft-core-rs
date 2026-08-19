@@ -1,0 +1,343 @@
+//! Normalized domain types shared by every provider.
+
+use std::borrow::Cow;
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::{Error, Result};
+
+/// Identifier of a server distribution provider (`paper`, `vanilla`, ...).
+///
+/// Deliberately not an enum: third-party providers can be registered with
+/// their own identifiers.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct ProviderId(Cow<'static, str>);
+
+impl ProviderId {
+    /// PaperMC's `paper` project.
+    pub const PAPER: ProviderId = ProviderId(Cow::Borrowed("paper"));
+    /// PaperMC's `velocity` proxy project.
+    pub const VELOCITY: ProviderId = ProviderId(Cow::Borrowed("velocity"));
+    /// PaperMC's `folia` project.
+    pub const FOLIA: ProviderId = ProviderId(Cow::Borrowed("folia"));
+    /// PaperMC's `waterfall` proxy project.
+    pub const WATERFALL: ProviderId = ProviderId(Cow::Borrowed("waterfall"));
+    /// Purpur.
+    pub const PURPUR: ProviderId = ProviderId(Cow::Borrowed("purpur"));
+    /// Mojang vanilla servers.
+    pub const VANILLA: ProviderId = ProviderId(Cow::Borrowed("vanilla"));
+    /// Fabric loader based servers.
+    pub const FABRIC: ProviderId = ProviderId(Cow::Borrowed("fabric"));
+    /// Minecraft Forge.
+    pub const FORGE: ProviderId = ProviderId(Cow::Borrowed("forge"));
+    /// Mohist.
+    pub const MOHIST: ProviderId = ProviderId(Cow::Borrowed("mohist"));
+    /// Arclight.
+    pub const ARCLIGHT: ProviderId = ProviderId(Cow::Borrowed("arclight"));
+
+    /// Creates an identifier from a `'static` string without allocating.
+    pub const fn from_static(id: &'static str) -> Self {
+        ProviderId(Cow::Borrowed(id))
+    }
+
+    /// Creates an identifier from an owned string.
+    ///
+    /// Returns [`Error::Invalid`] when empty or containing whitespace.
+    pub fn new(id: impl Into<String>) -> Result<Self> {
+        let id = id.into();
+        if id.is_empty() || id.chars().any(char::is_whitespace) {
+            return Err(Error::Invalid {
+                kind: "ProviderId",
+                message: format!("`{id}` must be non-empty and whitespace-free"),
+            });
+        }
+        Ok(ProviderId(Cow::Owned(id)))
+    }
+
+    /// Borrows the identifier as a string slice.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for ProviderId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl PartialEq<str> for ProviderId {
+    fn eq(&self, other: &str) -> bool {
+        self.0 == other
+    }
+}
+
+/// A Minecraft game version such as `1.21.8`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct MinecraftVersion(String);
+
+impl MinecraftVersion {
+    /// Creates a version, rejecting empty or whitespace-containing values.
+    pub fn new(version: impl Into<String>) -> Result<Self> {
+        let version = version.into();
+        if version.is_empty() || version.chars().any(char::is_whitespace) {
+            return Err(Error::Invalid {
+                kind: "MinecraftVersion",
+                message: format!("`{version}` must be non-empty and whitespace-free"),
+            });
+        }
+        Ok(MinecraftVersion(version))
+    }
+
+    /// Borrows the version as a string slice.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// Numeric components of the version, used for ordering.
+    ///
+    /// `1.21.8` yields `[1, 21, 8]`. Non-numeric versions (snapshots such as
+    /// `24w14a`) yield an empty vector.
+    pub fn numeric_parts(&self) -> Vec<u64> {
+        let mut parts = Vec::new();
+        for segment in self.0.split('.') {
+            match segment.parse::<u64>() {
+                Ok(value) => parts.push(value),
+                Err(_) => return Vec::new(),
+            }
+        }
+        parts
+    }
+}
+
+impl fmt::Display for MinecraftVersion {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// Provider-specific build identifier (a build number, a loader version, ...).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct BuildId(String);
+
+impl BuildId {
+    /// Creates a build identifier, rejecting empty values.
+    pub fn new(id: impl Into<String>) -> Result<Self> {
+        let id = id.into();
+        if id.trim().is_empty() {
+            return Err(Error::Invalid {
+                kind: "BuildId",
+                message: "must be non-empty".to_owned(),
+            });
+        }
+        Ok(BuildId(id))
+    }
+
+    /// Borrows the identifier as a string slice.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// Parses the identifier as a build number, when it is numeric.
+    pub fn as_number(&self) -> Option<u64> {
+        self.0.parse().ok()
+    }
+}
+
+impl fmt::Display for BuildId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// Digest algorithm advertised by a provider.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HashAlgorithm {
+    /// SHA-1 (Mojang).
+    Sha1,
+    /// SHA-256 (PaperMC).
+    Sha256,
+    /// MD5.
+    Md5,
+}
+
+impl fmt::Display for HashAlgorithm {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            HashAlgorithm::Sha1 => "sha1",
+            HashAlgorithm::Sha256 => "sha256",
+            HashAlgorithm::Md5 => "md5",
+        })
+    }
+}
+
+/// A digest together with the algorithm that produced it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ArtifactHash {
+    /// Algorithm used.
+    pub algorithm: HashAlgorithm,
+    /// Lowercase hexadecimal digest.
+    pub value: String,
+}
+
+impl ArtifactHash {
+    /// Creates a hash, normalizing the digest to lowercase hex.
+    ///
+    /// Returns [`Error::Invalid`] when the value is not hexadecimal or has the
+    /// wrong length for `algorithm`.
+    pub fn new(algorithm: HashAlgorithm, value: impl Into<String>) -> Result<Self> {
+        let value = value.into().trim().to_ascii_lowercase();
+        let expected_len = match algorithm {
+            HashAlgorithm::Sha1 => 40,
+            HashAlgorithm::Sha256 => 64,
+            HashAlgorithm::Md5 => 32,
+        };
+        if value.len() != expected_len || !value.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Err(Error::Invalid {
+                kind: "ArtifactHash",
+                message: format!("`{value}` is not a valid {algorithm} digest"),
+            });
+        }
+        Ok(ArtifactHash { algorithm, value })
+    }
+}
+
+impl fmt::Display for ArtifactHash {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}:{}", self.algorithm, self.value)
+    }
+}
+
+/// What the downloadable artifact actually is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ArtifactKind {
+    /// A runnable server JAR.
+    Binary,
+    /// An installer that must be executed to produce a server.
+    Installer,
+}
+
+/// A downloadable file belonging to a build.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Artifact {
+    /// Suggested file name, e.g. `paper-1.21.8-12.jar`.
+    pub name: String,
+    /// Absolute download URL.
+    pub url: String,
+    /// Digest advertised by the provider, when available.
+    pub hash: Option<ArtifactHash>,
+    /// Size in bytes, when advertised.
+    pub size: Option<u64>,
+    /// Artifact kind.
+    pub kind: ArtifactKind,
+}
+
+/// A normalized build: one provider, one Minecraft version, one artifact.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Build {
+    /// Provider that produced the build.
+    pub provider: ProviderId,
+    /// Minecraft version the build targets.
+    pub version: MinecraftVersion,
+    /// Provider-specific build identifier.
+    pub build_id: BuildId,
+    /// Downloadable artifact.
+    pub artifact: Artifact,
+    /// Publication timestamp as reported upstream (RFC 3339), when available.
+    pub published_at: Option<String>,
+}
+
+/// Options controlling [`crate::Downloader`] behavior.
+#[derive(Debug, Clone)]
+pub struct DownloadOptions {
+    /// Re-download even if a valid file already exists.
+    pub force: bool,
+    /// Verify the advertised digest after downloading.
+    pub verify: bool,
+}
+
+impl Default for DownloadOptions {
+    fn default() -> Self {
+        DownloadOptions {
+            force: false,
+            verify: true,
+        }
+    }
+}
+
+/// Outcome of a download request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DownloadResult {
+    /// Final path of the artifact.
+    pub path: std::path::PathBuf,
+    /// Size on disk in bytes.
+    pub size: u64,
+    /// Digest computed locally, when a digest was advertised or requested.
+    pub hash: Option<ArtifactHash>,
+    /// `true` when an existing valid file was reused instead of downloading.
+    pub reused: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn provider_ids_are_open() -> Result<()> {
+        assert_eq!(ProviderId::PAPER.as_str(), "paper");
+        assert_eq!(ProviderId::new("acme")?.as_str(), "acme");
+        assert!(ProviderId::new("").is_err());
+        assert!(ProviderId::new("two words").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn versions_validate_and_expose_numeric_parts() -> Result<()> {
+        assert_eq!(
+            MinecraftVersion::new("1.21.8")?.numeric_parts(),
+            vec![1, 21, 8]
+        );
+        assert_eq!(MinecraftVersion::new("1.21")?.numeric_parts(), vec![1, 21]);
+        // Snapshots are not numeric and must not pretend to be ordered.
+        assert!(MinecraftVersion::new("24w14a")?.numeric_parts().is_empty());
+        assert!(MinecraftVersion::new("").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn build_ids_reject_blanks_and_parse_numbers() -> Result<()> {
+        assert_eq!(BuildId::new("12")?.as_number(), Some(12));
+        assert_eq!(BuildId::new("1.20.1/1.0.1")?.as_number(), None);
+        assert!(BuildId::new("  ").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn hashes_are_validated_and_normalized() -> Result<()> {
+        let hash = ArtifactHash::new(
+            HashAlgorithm::Sha1,
+            "0123456789ABCDEF0123456789abcdef01234567",
+        )?;
+        assert_eq!(hash.value, "0123456789abcdef0123456789abcdef01234567");
+        assert_eq!(hash.to_string(), format!("sha1:{}", hash.value));
+
+        // Wrong length for the algorithm.
+        assert!(ArtifactHash::new(HashAlgorithm::Sha256, "abc").is_err());
+        // Not hexadecimal.
+        assert!(ArtifactHash::new(HashAlgorithm::Md5, "z".repeat(32)).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn download_options_verify_by_default() {
+        let options = DownloadOptions::default();
+        assert!(options.verify);
+        assert!(!options.force);
+    }
+}
