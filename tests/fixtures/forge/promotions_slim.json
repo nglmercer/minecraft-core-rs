@@ -1,10 +1,11 @@
 {
-  "homepage": "https://files.minecraftforge.net/",
+  "homepage": "https://files.minecraftforge.net/net/minecraftforge/forge/",
   "promos": {
     "1.7.10-latest": "10.13.4.1614",
     "1.7.10-recommended": "10.13.4.1614",
-    "1.20.1-latest": "47.4.0",
-    "1.20.1-recommended": "47.3.0",
-    "1.21.1-latest": "52.1.1"
+    "1.20.1-recommended": "47.4.10",
+    "1.20.1-latest": "47.4.22",
+    "1.21.1-latest": "52.1.16",
+    "1.21.1-recommended": "52.1.0"
   }
 }

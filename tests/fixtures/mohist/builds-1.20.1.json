@@ -1,21 +1,37 @@
-{
-  "builds": [
-    {
-      "number": 730,
-      "gitSha": "abcdef1",
-      "forgeVersion": "47.2.0",
-      "fileMd5": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-      "url": "https://mohistmc.com/api/v2/projects/mohist/1.20.1/builds/730/download",
-      "createdAt": 1700000000000
+[
+  {
+    "id": 471,
+    "file_sha256": "cbefdc9230b714c784dafaf74c83f55d8c4ec049dc41561c4e9b2d5766d05941",
+    "build_date": "2026-01-16T13:01:42Z",
+    "commit": {
+      "hash": "46ca73044f453dab8e2fffabd342616537b37248",
+      "changelog": "fix build",
+      "author": "glowingstone124",
+      "commit_date": "2026-01-16T12:48:29Z"
     },
-    {
-      "number": 731,
-      "gitSha": "abcdef2",
-      "forgeVersion": "47.2.0",
-      "fileMd5": null,
-      "url": "https://mohistmc.com/api/v2/projects/mohist/1.20.1/builds/731/download",
-      "createdAt": 1700100000000
+    "loader": { "forge_version": "47.4.13", "neoforge_version": "47.1.106" }
+  },
+  {
+    "id": 424,
+    "build_date": "2025-08-02T09:12:03Z",
+    "commit": {
+      "hash": "8c2f0f4b7a1d5e6f9b0c3d2a1e4f7b8c9d0a1b2c",
+      "changelog": "update forge",
+      "author": "glowingstone124",
+      "commit_date": "2025-08-02T09:00:00Z"
     },
-    { "number": 732, "gitSha": "abcdef3", "forgeVersion": "47.2.0" }
-  ]
-}
+    "loader": { "forge_version": "47.3.0", "neoforge_version": "47.1.100" }
+  },
+  {
+    "id": 54,
+    "file_sha256": "3f786850e387550fdab836ed7e6dc881de23001b3f786850e387550fdab836ed",
+    "build_date": "2023-07-11T18:22:41Z",
+    "commit": {
+      "hash": "1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b",
+      "changelog": "initial 1.20.1 build",
+      "author": "Mgazul",
+      "commit_date": "2023-07-11T18:00:00Z"
+    },
+    "loader": { "forge_version": "47.0.35", "neoforge_version": null }
+  }
+]

@@ -2,9 +2,14 @@
   "id": "1.5.2",
   "downloads": {
     "client": {
-      "sha1": "89abcdef0123456789abcdef0123456789abcdef",
-      "size": 100,
-      "url": "https://piston-data.mojang.com/v1/objects/client.jar"
+      "sha1": "465378c9dc2f779ae1d6e8046ebc46fb53a57968",
+      "size": 5564661,
+      "url": "https://launcher.mojang.com/v1/objects/465378c9dc2f779ae1d6e8046ebc46fb53a57968/client.jar"
+    },
+    "windows_server": {
+      "sha1": "49fded489aae76e012048c3c81dcc323384ef781",
+      "size": 2542151,
+      "url": "https://launcher.mojang.com/v1/objects/49fded489aae76e012048c3c81dcc323384ef781/windows_server.exe"
     }
   }
 }

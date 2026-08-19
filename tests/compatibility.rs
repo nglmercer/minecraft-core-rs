@@ -27,23 +27,23 @@ fn all_providers_http() -> MockHttpClient {
             fixture("vanilla/manifest.json"),
         )
         .with_body(
-            "https://piston-meta.mojang.com/v1/packages/abc/1.21.8.json",
+            "https://piston-meta.mojang.com/v1/packages/79e36d4b0cb8a0c0d149e2986f74d9b464655c9b/1.21.8.json",
             fixture("vanilla/1.21.8.json"),
         )
         .with_body(
-            "https://api.papermc.io/v2/projects/paper/versions/1.21.8/builds",
+            "https://fill.papermc.io/v3/projects/paper/versions/1.21.8/builds",
             fixture("paper/builds-1.21.8.json"),
         )
         .with_body(
-            "https://api.papermc.io/v2/projects/velocity/versions/1.21.8/builds",
+            "https://fill.papermc.io/v3/projects/velocity/versions/1.21.8/builds",
             fixture("paper/builds-1.21.8.json"),
         )
         .with_body(
-            "https://api.papermc.io/v2/projects/folia/versions/1.21.8/builds",
+            "https://fill.papermc.io/v3/projects/folia/versions/1.21.8/builds",
             fixture("paper/builds-1.21.8.json"),
         )
         .with_body(
-            "https://api.papermc.io/v2/projects/waterfall/versions/1.21.8/builds",
+            "https://fill.papermc.io/v3/projects/waterfall/versions/1.21.8/builds",
             fixture("paper/builds-1.21.8.json"),
         )
         .with_body(
@@ -51,8 +51,8 @@ fn all_providers_http() -> MockHttpClient {
             fixture("purpur/1.21.8.json"),
         )
         .with_body(
-            "https://api.purpurmc.org/v2/purpur/1.21.8/2419",
-            fixture("purpur/1.21.8-2419.json"),
+            "https://api.purpurmc.org/v2/purpur/1.21.8/2497",
+            fixture("purpur/1.21.8-2497.json"),
         )
         .with_body(
             "https://meta.fabricmc.net/v2/versions/loader/1.21.8",
@@ -67,7 +67,7 @@ fn all_providers_http() -> MockHttpClient {
             fixture("forge/promotions_slim.json"),
         )
         .with_body(
-            "https://mohistmc.com/api/v2/projects/mohist/1.20.1/builds",
+            "https://api.mohistmc.com/project/mohist/1.20.1/builds",
             fixture("mohist/builds-1.20.1.json"),
         )
         .with_body(

@@ -58,6 +58,7 @@ impl Provider for PurpurProvider {
         ProviderId::PURPUR
     }
 
+    /// Lists every version, oldest first (which is Purpur's own order).
     async fn versions(&self, ctx: &ProviderContext) -> Result<Vec<MinecraftVersion>> {
         let info: ProjectInfo = get_json(ctx.http(), API_ROOT).await?;
         info.versions

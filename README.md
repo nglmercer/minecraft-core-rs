@@ -30,15 +30,15 @@ client
 | Provider    | Id          | Source                        | Checksum | Artifact  |
 | ----------- | ----------- | ----------------------------- | -------- | --------- |
 | Vanilla     | `vanilla`   | Mojang version manifest       | SHA-1    | binary    |
-| Paper       | `paper`     | PaperMC downloads API         | SHA-256  | binary    |
-| Velocity    | `velocity`  | PaperMC downloads API         | SHA-256  | binary    |
-| Folia       | `folia`     | PaperMC downloads API         | SHA-256  | binary    |
-| Waterfall   | `waterfall` | PaperMC downloads API         | SHA-256  | binary    |
+| Paper       | `paper`     | PaperMC Fill v3 API           | SHA-256  | binary    |
+| Velocity    | `velocity`  | PaperMC Fill v3 API           | SHA-256  | binary    |
+| Folia       | `folia`     | PaperMC Fill v3 API           | SHA-256  | binary    |
+| Waterfall   | `waterfall` | PaperMC Fill v3 API           | SHA-256  | binary    |
 | Purpur      | `purpur`    | Purpur API                    | MD5 ¹    | binary    |
 | Fabric      | `fabric`    | Fabric meta API               | —        | binary ⁴  |
 | Forge       | `forge`     | Forge promotions + Maven ²    | —        | installer |
-| Mohist      | `mohist`    | Mohist API                    | MD5 ³    | binary    |
-| Arclight    | `arclight`  | GitHub releases               | —        | binary    |
+| Mohist      | `mohist`    | `api.mohistmc.com`            | SHA-256 ³ | binary   |
+| Arclight    | `arclight`  | GitHub releases               | —        | binary ⁵  |
 | Magma       | —           | not implemented (no stable API) |        |           |
 
 1. Purpur only exposes a digest on its per-build detail endpoint, so the MD5 is
@@ -46,10 +46,15 @@ client
 2. Forge is supported for Minecraft **1.12+**. Older releases use branch-suffixed
    Maven coordinates and inconsistent artifact names, so they are rejected with
    `Error::UnsupportedVersion` rather than guessing a URL.
-3. Mohist advertises `fileMd5` per build when available.
+3. Mohist advertises `file_sha256` per build when available; older builds have
+   none. Its API is occasionally unavailable (HTTP 500), which surfaces as
+   `Error::Api`.
 4. `FabricProvider` lists stable versions only; use
    `FabricProvider::with_snapshots()` to include snapshots. The TypeScript
    library listed every game version — this is an intentional difference.
+5. Arclight ships one JAR per mod loader. The provider defaults to Forge; use
+   `ArclightProvider::with_flavor(ArclightFlavor::NeoForge | Fabric)` for the
+   others.
 
 ## Design
 
@@ -59,6 +64,10 @@ MinecraftClient
 ├── HttpClient       -> one shared transport (timeout, user agent, redirects)
 └── Downloader       -> streaming, atomic .part writes, checksums
 ```
+
+Both `versions()` and `builds()` are contractually **oldest first**, so
+`versions().last()` and `builds().last()` are always the newest — upstream
+APIs disagree on ordering, and each provider normalizes.
 
 Providers implement only `versions()` and `builds()`. Ordering, latest-build
 selection and downloading live in the client, so no provider re-implements
@@ -120,6 +129,9 @@ With `reqwest-client` disabled, supply your own transport via
 ```sh
 cargo run --example list_versions -- paper
 cargo run --example download_server -- paper 1.21.8 ./server/server.jar
+
+# Live check: resolve the newest build of every provider against real APIs
+cargo run --example smoke
 ```
 
 ## Development
@@ -132,7 +144,10 @@ cargo doc --no-deps
 ```
 
 No test performs a network request: every provider test is driven by JSON
-fixtures in `tests/fixtures/` through `MockHttpClient`. The normalized output
+fixtures in `tests/fixtures/` through `MockHttpClient`. **Those fixtures are
+captured verbatim from the live APIs**, trimmed only in the number of entries,
+so they reflect real payload shapes rather than idealized ones. `cargo run
+--example smoke` is the counterpart that exercises the real endpoints. The normalized output
 matrix lives in `tests/fixtures/compatibility.json` and can be regenerated with:
 
 ```sh

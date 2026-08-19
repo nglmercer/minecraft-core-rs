@@ -1,33 +1,116 @@
 [
   {
-    "tag_name": "1.20.1/1.0.3",
-    "published_at": "2024-05-01T00:00:00Z",
+    "tag_name": "FeudalKings/1.0.1",
+    "published_at": "2025-07-16T16:29:46Z",
     "prerelease": false,
     "assets": [
-      { "name": "arclight-forge-1.20.1-1.0.3-sources.jar", "browser_download_url": "https://example.invalid/sources.jar", "size": 100 },
-      { "name": "arclight-forge-1.20.1-1.0.3.jar", "browser_download_url": "https://example.invalid/arclight-forge-1.20.1-1.0.3.jar", "size": 54321 }
+      {
+        "name": "arclight-fabric-1.21.1-1.0.1-8ec9529.jar",
+        "browser_download_url": "https://github.com/IzzelAliz/Arclight/releases/download/FeudalKings/1.0.1/arclight-fabric-1.21.1-1.0.1-8ec9529.jar",
+        "size": 7015459
+      },
+      {
+        "name": "arclight-forge-1.21.1-1.0.1-8ec9529.jar",
+        "browser_download_url": "https://github.com/IzzelAliz/Arclight/releases/download/FeudalKings/1.0.1/arclight-forge-1.21.1-1.0.1-8ec9529.jar",
+        "size": 7299512
+      },
+      {
+        "name": "arclight-neoforge-1.21.1-1.0.1-8ec9529.jar",
+        "browser_download_url": "https://github.com/IzzelAliz/Arclight/releases/download/FeudalKings/1.0.1/arclight-neoforge-1.21.1-1.0.1-8ec9529.jar",
+        "size": 7378283
+      }
     ]
   },
   {
-    "tag_name": "Trials/1.21",
-    "published_at": "2024-06-01T00:00:00Z",
+    "tag_name": "FeudalKings/1.0.0",
+    "published_at": "2025-02-23T14:07:52Z",
+    "prerelease": false,
+    "assets": [
+      {
+        "name": "arclight-fabric-1.21.1-1.0.0-3457560.jar",
+        "browser_download_url": "https://github.com/IzzelAliz/Arclight/releases/download/FeudalKings/1.0.0/arclight-fabric-1.21.1-1.0.0-3457560.jar",
+        "size": 6088929
+      },
+      {
+        "name": "arclight-neoforge-1.21.1-1.0.0-3457560.jar",
+        "browser_download_url": "https://github.com/IzzelAliz/Arclight/releases/download/FeudalKings/1.0.0/arclight-neoforge-1.21.1-1.0.0-3457560.jar",
+        "size": 6443417
+      }
+    ]
+  },
+  {
+    "tag_name": "Trials/1.0.6",
+    "published_at": "2025-01-21T08:20:41Z",
+    "prerelease": false,
+    "assets": [
+      {
+        "name": "arclight-forge-1.20.1-1.0.6.jar",
+        "browser_download_url": "https://github.com/IzzelAliz/Arclight/releases/download/Trials/1.0.6/arclight-forge-1.20.1-1.0.6.jar",
+        "size": 5725384
+      }
+    ]
+  },
+  {
+    "tag_name": "FeudalKings/1.0.0-SNAPSHOT",
+    "published_at": "2024-06-28T15:42:39Z",
     "prerelease": true,
     "assets": [
-      { "name": "arclight-forge-1.21-1.0.4.jar", "browser_download_url": "https://example.invalid/trial.jar", "size": 10 }
+      {
+        "name": "arclight-fabric-1.21-1.0.0-SNAPSHOT.jar",
+        "browser_download_url": "https://github.com/IzzelAliz/Arclight/releases/download/FeudalKings/1.0.0-SNAPSHOT/arclight-fabric-1.21-1.0.0-SNAPSHOT.jar",
+        "size": 5950710
+      },
+      {
+        "name": "arclight-neoforge-1.21-1.0.0-SNAPSHOT.jar",
+        "browser_download_url": "https://github.com/IzzelAliz/Arclight/releases/download/FeudalKings/1.0.0-SNAPSHOT/arclight-neoforge-1.21-1.0.0-SNAPSHOT.jar",
+        "size": 6302130
+      }
     ]
   },
   {
-    "tag_name": "1.20.1/1.0.2",
-    "published_at": "2024-04-01T00:00:00Z",
+    "tag_name": "Whisper/1.0.4",
+    "published_at": "2024-06-14T12:02:21Z",
     "prerelease": false,
     "assets": [
-      { "name": "arclight-1.20.1-1.0.2.jar", "browser_download_url": "https://example.invalid/arclight-1.20.1-1.0.2.jar", "size": 54000 }
+      {
+        "name": "arclight-fabric-1.20.4-1.0.4-80ec5df.jar",
+        "browser_download_url": "https://github.com/IzzelAliz/Arclight/releases/download/Whisper/1.0.4/arclight-fabric-1.20.4-1.0.4-80ec5df.jar",
+        "size": 5988775
+      },
+      {
+        "name": "arclight-forge-1.20.4-1.0.4-80ec5df.jar",
+        "browser_download_url": "https://github.com/IzzelAliz/Arclight/releases/download/Whisper/1.0.4/arclight-forge-1.20.4-1.0.4-80ec5df.jar",
+        "size": 6284705
+      },
+      {
+        "name": "arclight-neoforge-1.20.4-1.0.4-80ec5df.jar",
+        "browser_download_url": "https://github.com/IzzelAliz/Arclight/releases/download/Whisper/1.0.4/arclight-neoforge-1.20.4-1.0.4-80ec5df.jar",
+        "size": 6352848
+      }
     ]
   },
   {
-    "tag_name": "nightly",
-    "published_at": "2024-03-01T00:00:00Z",
+    "tag_name": "1.18/1.0.12",
+    "published_at": "2024-02-28T15:07:27Z",
     "prerelease": false,
-    "assets": []
+    "assets": [
+      {
+        "name": "arclight-forge-1.18.2-1.0.12.jar",
+        "browser_download_url": "https://github.com/IzzelAliz/Arclight/releases/download/1.18/1.0.12/arclight-forge-1.18.2-1.0.12.jar",
+        "size": 6015006
+      }
+    ]
+  },
+  {
+    "tag_name": "horn/1.0.5",
+    "published_at": "2024-02-28T15:09:17Z",
+    "prerelease": false,
+    "assets": [
+      {
+        "name": "arclight-forge-1.19.2-1.0.5.jar",
+        "browser_download_url": "https://github.com/IzzelAliz/Arclight/releases/download/horn/1.0.5/arclight-forge-1.19.2-1.0.5.jar",
+        "size": 5448547
+      }
+    ]
   }
 ]

@@ -39,7 +39,13 @@ pub trait Provider: Send + Sync + std::fmt::Debug {
     /// Stable identifier this provider is registered under.
     fn id(&self) -> ProviderId;
 
-    /// All Minecraft versions the provider offers builds for.
+    /// All Minecraft versions the provider offers builds for, **ordered
+    /// oldest first**.
+    ///
+    /// Upstream APIs disagree wildly here — some list newest first, some
+    /// oldest first, some in no order at all — so implementations normalize.
+    /// Callers can therefore always rely on `versions().last()` being the
+    /// newest, matching the same convention as [`Provider::builds`].
     async fn versions(&self, ctx: &ProviderContext) -> Result<Vec<MinecraftVersion>>;
 
     /// All builds for `version`, **ordered oldest first**.

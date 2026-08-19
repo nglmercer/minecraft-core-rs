@@ -7,7 +7,8 @@
 //! without any HTTP.
 //!
 //! Prereleases are test builds and are excluded from both version and build
-//! listings.
+//! listings. Each release ships one JAR per mod loader, so the provider is
+//! parameterised by [`ArclightFlavor`] (Forge by default).
 
 use async_trait::async_trait;
 use serde::Deserialize;
@@ -72,38 +73,82 @@ pub fn minecraft_version_from_asset(name: &str) -> Option<MinecraftVersion> {
         .and_then(|segment| MinecraftVersion::new(segment).ok())
 }
 
-/// Recovers the Minecraft version from a release tag.
+/// Recovers the Minecraft version from a release tag, when the tag carries one.
 ///
-/// Tags are either `<mc>/<arclight>` or prefixed variants such as
-/// `Trials/1.21`, so the first version-shaped component wins.
+/// Real tags take the form `<codename>/<arclight version>` — `Trials/1.0.6`,
+/// `FeudalKings/1.0.1`, `horn/1.0.5` — with a minority using the Minecraft
+/// version as the codename (`1.18/1.0.12`). Only the **first** component is
+/// considered: the second is Arclight's own version and is itself
+/// version-shaped, so scanning the whole tag would happily report `1.0.6` as a
+/// Minecraft version. Asset names remain the primary source.
 pub fn minecraft_version_from_tag(tag: &str) -> Option<MinecraftVersion> {
-    tag.split(['/', '-'])
-        .find(|segment| looks_like_version(segment))
-        .and_then(|segment| MinecraftVersion::new(segment).ok())
+    let head = tag.split('/').next()?;
+    if !looks_like_version(head) {
+        return None;
+    }
+    MinecraftVersion::new(head).ok()
 }
 
-/// Picks the runnable server JAR out of a release's assets.
+/// The mod loader an Arclight build embeds.
 ///
-/// Sources, javadoc, API and installer jars are excluded.
-pub fn select_server_asset(release: &Release) -> Option<&Asset> {
+/// Releases ship one JAR per loader (`arclight-forge-…`, `arclight-fabric-…`,
+/// `arclight-neoforge-…`), so a provider has to pick one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ArclightFlavor {
+    /// Minecraft Forge (the default, and Arclight's original target).
+    #[default]
+    Forge,
+    /// NeoForge.
+    NeoForge,
+    /// Fabric.
+    Fabric,
+}
+
+impl ArclightFlavor {
+    /// The infix used in asset file names.
+    fn infix(self) -> &'static str {
+        match self {
+            ArclightFlavor::Forge => "-forge-",
+            ArclightFlavor::NeoForge => "-neoforge-",
+            ArclightFlavor::Fabric => "-fabric-",
+        }
+    }
+}
+
+/// Picks the runnable server JAR for `flavor` out of a release's assets.
+///
+/// Sources, javadoc, API and installer jars are excluded. Returns `None` when
+/// the release does not ship that loader — not every release ships all three.
+pub fn select_server_asset(release: &Release, flavor: ArclightFlavor) -> Option<&Asset> {
     release.assets.iter().find(|asset| {
         let name = asset.name.to_ascii_lowercase();
         name.ends_with(".jar")
+            && name.contains(flavor.infix())
+            // `-neoforge-` also contains `-forge-`'s letters but not its
+            // leading hyphen boundary, so `contains` is unambiguous here.
+            && !(flavor == ArclightFlavor::Forge && name.contains("-neoforge-"))
             && !name.contains("sources")
             && !name.contains("javadoc")
-            && !name.contains("-api")
+            && !name.contains("-api-")
             && !name.contains("installer")
     })
 }
 
 /// Arclight provider.
 #[derive(Debug, Default)]
-pub struct ArclightProvider;
+pub struct ArclightProvider {
+    flavor: ArclightFlavor,
+}
 
 impl ArclightProvider {
-    /// Creates the provider.
+    /// Creates the provider for the default (Forge) flavor.
     pub fn new() -> Self {
-        Self
+        Self::default()
+    }
+
+    /// Creates the provider for a specific loader flavor.
+    pub fn with_flavor(flavor: ArclightFlavor) -> Self {
+        ArclightProvider { flavor }
     }
 
     async fn releases(&self, ctx: &ProviderContext) -> Result<Vec<Release>> {
@@ -140,8 +185,9 @@ impl Provider for ArclightProvider {
     async fn versions(&self, ctx: &ProviderContext) -> Result<Vec<MinecraftVersion>> {
         let releases = self.releases(ctx).await?;
         let mut versions = Vec::new();
-        for release in releases.iter().filter(|r| !r.prerelease) {
-            let Some(version) = release_version(release) else {
+        // GitHub returns newest first; the trait contract is oldest first.
+        for release in releases.iter().rev().filter(|r| !r.prerelease) {
+            let Some(version) = release_version(release, self.flavor) else {
                 continue;
             };
             if !versions.contains(&version) {
@@ -159,10 +205,10 @@ impl Provider for ArclightProvider {
         let releases = self.releases(ctx).await?;
         let mut builds = Vec::new();
         for release in releases.iter().filter(|r| !r.prerelease) {
-            if release_version(release).as_ref() != Some(version) {
+            if release_version(release, self.flavor).as_ref() != Some(version) {
                 continue;
             }
-            let Some(asset) = select_server_asset(release) else {
+            let Some(asset) = select_server_asset(release, self.flavor) else {
                 continue;
             };
             builds.push(Build {
@@ -196,8 +242,11 @@ impl Provider for ArclightProvider {
 }
 
 /// The Minecraft version a release targets: asset name first, tag as fallback.
-fn release_version(release: &Release) -> Option<MinecraftVersion> {
-    select_server_asset(release)
+///
+/// Tags are usually codenames, so the asset name is what actually carries the
+/// version in practice.
+fn release_version(release: &Release, flavor: ArclightFlavor) -> Option<MinecraftVersion> {
+    select_server_asset(release, flavor)
         .and_then(|asset| minecraft_version_from_asset(&asset.name))
         .or_else(|| minecraft_version_from_tag(&release.tag_name))
 }
@@ -212,6 +261,9 @@ mod tests {
             ("arclight-1.20.1-1.0.1.jar", Some("1.20.1")),
             ("arclight-forge-1.20.1-1.0.2.jar", Some("1.20.1")),
             ("arclight-fabric-1.21-1.0.3.jar", Some("1.21")),
+            // Real names carry a trailing commit hash.
+            ("arclight-forge-1.21.1-1.0.1-8ec9529.jar", Some("1.21.1")),
+            ("arclight-fabric-1.21-1.0.0-SNAPSHOT.jar", Some("1.21")),
             ("arclight-1.20.1-1.0.1-sources.jar", Some("1.20.1")),
             ("README.md", None),
         ] {
@@ -226,9 +278,15 @@ mod tests {
     #[test]
     fn parses_tags() {
         for (tag, expected) in [
+            // Version-shaped codename: usable.
+            ("1.18/1.0.12", Some("1.18")),
             ("1.20.1/1.0.1", Some("1.20.1")),
-            ("Trials/1.21", Some("1.21")),
-            ("Trials/1.20.1-1.0.0", Some("1.20.1")),
+            // Real codename tags carry no Minecraft version. The trailing
+            // component is Arclight's own version and must not be mistaken
+            // for one.
+            ("Trials/1.0.6", None),
+            ("FeudalKings/1.0.1", None),
+            ("horn/1.0.5", None),
             ("nightly", None),
         ] {
             assert_eq!(
@@ -239,26 +297,60 @@ mod tests {
         }
     }
 
-    #[test]
-    fn excludes_source_jars() {
-        let release = Release {
-            tag_name: "1.20.1/1.0.1".to_owned(),
+    fn release_with(names: &[&str]) -> Release {
+        Release {
+            tag_name: "Whisper/1.0.4".to_owned(),
             published_at: None,
             prerelease: false,
-            assets: vec![
-                Asset {
-                    name: "arclight-1.20.1-1.0.1-sources.jar".to_owned(),
-                    browser_download_url: "https://example.invalid/sources.jar".to_owned(),
-                    size: None,
-                },
-                Asset {
-                    name: "arclight-1.20.1-1.0.1.jar".to_owned(),
-                    browser_download_url: "https://example.invalid/server.jar".to_owned(),
+            assets: names
+                .iter()
+                .map(|name| Asset {
+                    name: (*name).to_owned(),
+                    browser_download_url: format!("https://example.invalid/{name}"),
                     size: Some(10),
-                },
-            ],
-        };
-        let asset = select_server_asset(&release).map(|a| a.name.as_str());
-        assert_eq!(asset, Some("arclight-1.20.1-1.0.1.jar"));
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn excludes_source_jars() {
+        let release = release_with(&[
+            "arclight-forge-1.20.4-1.0.4-sources.jar",
+            "arclight-forge-1.20.4-1.0.4.jar",
+        ]);
+        assert_eq!(
+            select_server_asset(&release, ArclightFlavor::Forge).map(|a| a.name.as_str()),
+            Some("arclight-forge-1.20.4-1.0.4.jar")
+        );
+    }
+
+    #[test]
+    fn forge_does_not_match_neoforge() {
+        let release = release_with(&[
+            "arclight-fabric-1.20.4-1.0.4.jar",
+            "arclight-neoforge-1.20.4-1.0.4.jar",
+            "arclight-forge-1.20.4-1.0.4.jar",
+        ]);
+        for (flavor, expected) in [
+            (ArclightFlavor::Forge, "arclight-forge-1.20.4-1.0.4.jar"),
+            (
+                ArclightFlavor::NeoForge,
+                "arclight-neoforge-1.20.4-1.0.4.jar",
+            ),
+            (ArclightFlavor::Fabric, "arclight-fabric-1.20.4-1.0.4.jar"),
+        ] {
+            assert_eq!(
+                select_server_asset(&release, flavor).map(|a| a.name.as_str()),
+                Some(expected),
+                "flavor {flavor:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn missing_flavor_yields_nothing() {
+        let release = release_with(&["arclight-fabric-1.21-1.0.0.jar"]);
+        assert!(select_server_asset(&release, ArclightFlavor::Forge).is_none());
     }
 }

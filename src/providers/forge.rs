@@ -82,6 +82,9 @@ impl Provider for ForgeProvider {
                 versions.push(version);
             }
         }
+        // The promotions map is keyed by string, so `1.10` sorts before `1.9`
+        // lexically. Order numerically instead, oldest first.
+        versions.sort_by_key(|version| version.numeric_parts());
         Ok(versions)
     }
 

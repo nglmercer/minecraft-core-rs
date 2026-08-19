@@ -92,6 +92,13 @@ impl PartialEq<str> for ProviderId {
 }
 
 /// A Minecraft game version such as `1.21.8`.
+///
+/// Real version ids are not always tidy: Mojang's manifest contains entries
+/// like `1.14.2 Pre-Release 4`, `24w14a` and `3D Shareware v1.34`, so internal
+/// spaces are allowed. What is rejected is anything that would be unsafe to
+/// interpolate into a URL path or that indicates a parsing mistake: empty or
+/// blank values, leading/trailing whitespace, control characters, and the URL
+/// delimiters `/`, `?` and `#`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Deserialize)]
 #[serde(try_from = "String")]
 pub struct MinecraftVersion(String);
@@ -114,13 +121,21 @@ impl Serialize for MinecraftVersion {
 }
 
 impl MinecraftVersion {
-    /// Creates a version, rejecting empty or whitespace-containing values.
+    /// Creates a version, rejecting values that are blank, padded with
+    /// whitespace, or unsafe to place in a URL path.
     pub fn new(version: impl Into<String>) -> Result<Self> {
         let version = version.into();
-        if version.is_empty() || version.chars().any(char::is_whitespace) {
+        let invalid = version.trim().is_empty()
+            || version.trim() != version
+            || version.chars().any(|c| c.is_control())
+            || version.contains(['/', '?', '#']);
+        if invalid {
             return Err(Error::Invalid {
                 kind: "MinecraftVersion",
-                message: format!("`{version}` must be non-empty and whitespace-free"),
+                message: format!(
+                    "`{version}` must be non-blank, unpadded and free of control \
+                     characters and the URL delimiters `/`, `?`, `#`"
+                ),
             });
         }
         Ok(MinecraftVersion(version))
@@ -383,7 +398,17 @@ mod tests {
         assert_eq!(MinecraftVersion::new("1.21")?.numeric_parts(), vec![1, 21]);
         // Snapshots are not numeric and must not pretend to be ordered.
         assert!(MinecraftVersion::new("24w14a")?.numeric_parts().is_empty());
-        assert!(MinecraftVersion::new("").is_err());
+
+        // Mojang really does publish these.
+        assert!(MinecraftVersion::new("1.14.2 Pre-Release 4").is_ok());
+        assert!(MinecraftVersion::new("3D Shareware v1.34").is_ok());
+
+        for rejected in ["", "   ", " 1.21.8", "1.21.8 ", "1.21/8", "a?b", "a#b"] {
+            assert!(
+                MinecraftVersion::new(rejected).is_err(),
+                "`{rejected}` must be rejected"
+            );
+        }
         Ok(())
     }
 
@@ -416,6 +441,7 @@ mod tests {
         assert!(serde_json::from_str::<ProviderId>("\"two words\"").is_err());
         assert!(serde_json::from_str::<ProviderId>("\"\"").is_err());
         assert!(serde_json::from_str::<MinecraftVersion>("\"\"").is_err());
+        assert!(serde_json::from_str::<MinecraftVersion>("\"a/b\"").is_err());
         assert!(serde_json::from_str::<BuildId>("\"   \"").is_err());
         assert!(
             serde_json::from_str::<ArtifactHash>(r#"{"algorithm":"sha1","value":"nothex"}"#)

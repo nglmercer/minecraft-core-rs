@@ -10,7 +10,7 @@ mod purpur;
 mod registry;
 mod vanilla;
 
-pub use arclight::ArclightProvider;
+pub use arclight::{ArclightFlavor, ArclightProvider};
 pub use fabric::{FabricBuildId, FabricProvider};
 pub use forge::ForgeProvider;
 pub use mohist::MohistProvider;

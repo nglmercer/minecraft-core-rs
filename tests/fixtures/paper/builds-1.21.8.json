@@ -1,36 +1,62 @@
-{
-  "project_id": "paper",
-  "version": "1.21.8",
-  "builds": [
-    {
-      "build": 10,
-      "time": "2025-07-18T09:00:00.000Z",
-      "channel": "default",
-      "downloads": {
-        "application": {
-          "name": "paper-1.21.8-10.jar",
-          "sha256": "1111111111111111111111111111111111111111111111111111111111111111"
-        }
-      }
-    },
-    {
-      "build": 12,
-      "time": "2025-07-20T09:00:00.000Z",
-      "channel": "default",
-      "downloads": {
-        "application": {
-          "name": "paper-1.21.8-12.jar",
-          "sha256": "2222222222222222222222222222222222222222222222222222222222222222"
-        }
-      }
-    },
-    {
-      "build": 11,
-      "time": "2025-07-19T09:00:00.000Z",
-      "channel": "default",
-      "downloads": {
-        "mojang-mappings": { "name": "paper-1.21.8-11-mojang.txt", "sha256": null }
+[
+  {
+    "id": 60,
+    "time": "2025-09-06T21:50:11.982Z",
+    "channel": "STABLE",
+    "downloads": {
+      "server:default": {
+        "name": "paper-1.21.8-60.jar",
+        "checksums": {
+          "sha256": "8de7c52c3b02403503d16fac58003f1efef7dd7a0256786843927fa92ee57f1e"
+        },
+        "size": 52811717,
+        "url": "https://fill-data.papermc.io/v1/objects/8de7c52c3b02403503d16fac58003f1efef7dd7a0256786843927fa92ee57f1e/paper-1.21.8-60.jar"
       }
     }
-  ]
-}
+  },
+  {
+    "id": 45,
+    "time": "2025-08-15T10:00:00.000Z",
+    "channel": "STABLE",
+    "downloads": {
+      "mojang:mappings": {
+        "name": "paper-1.21.8-45-mojang.txt",
+        "checksums": {
+          "sha256": "1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        "size": 1234,
+        "url": "https://fill-data.papermc.io/v1/objects/1111/paper-1.21.8-45-mojang.txt"
+      }
+    }
+  },
+  {
+    "id": 29,
+    "time": "2025-08-11T20:27:09.319Z",
+    "channel": "STABLE",
+    "downloads": {
+      "server:default": {
+        "name": "paper-1.21.8-29.jar",
+        "checksums": {
+          "sha256": "937eb53ec237c95f016241e806a80baf4b85cb90c86a86d98b93fd218fe2b02f"
+        },
+        "size": 52799597,
+        "url": "https://fill-data.papermc.io/v1/objects/937eb53ec237c95f016241e806a80baf4b85cb90c86a86d98b93fd218fe2b02f/paper-1.21.8-29.jar"
+      }
+    }
+  },
+  {
+    "id": 1,
+    "time": "2025-07-17T14:17:02.852Z",
+    "channel": "STABLE",
+    "downloads": {
+      "server:default": {
+        "name": "paper-1.21.8-1.jar",
+        "checksums": {
+          "sha256": "ed1d5075df22ca2d41092c35db5c78e9e63c18359e8fed12d88e83c17ba2d346"
+        },
+        "size": 52773952,
+        "url": "https://fill-data.papermc.io/v1/objects/ed1d5075df22ca2d41092c35db5c78e9e63c18359e8fed12d88e83c17ba2d346/paper-1.21.8-1.jar"
+      }
+    }
+  }
+]

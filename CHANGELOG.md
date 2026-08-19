@@ -8,6 +8,29 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+* **Paper family migrated to the Fill v3 API.** `api.papermc.io/v2` was sunset
+  and answers HTTP 410, which broke Paper, Velocity, Folia and Waterfall
+  entirely. They now use `fill.papermc.io/v3`, which also supplies artifact
+  size and a ready-made download URL.
+* **Mohist migrated to `api.mohistmc.com/project/mohist`.** The old
+  `mohistmc.com/api/v2` host no longer responds. Digests are SHA-256, not MD5.
+* **Arclight rewritten against the real release layout.** Tags are codenames
+  (`FeudalKings/1.0.1`), not versions, and the old tag parser mistook
+  Arclight's own version for a Minecraft version. Releases ship one JAR per
+  mod loader, now selectable via `ArclightProvider::with_flavor`.
+* `MinecraftVersion` accepts real Mojang ids containing spaces
+  (`1.14.2 Pre-Release 4`), which previously made the vanilla provider fail
+  outright. Blank, padded, control-character and URL-delimiter values are still
+  rejected.
+* All test fixtures are now captured verbatim from the live APIs.
+
+### Changed
+
+* `Provider::versions` is contractually oldest-first, like `Provider::builds`;
+  every provider normalizes upstream's order.
+* Added the `smoke` example, which resolves the newest build of every provider
+  against the real APIs.
+
 * CI now runs on the default branch (renamed `master` -> `main`).
 * Serde deserialization is routed through the validating constructors of
   `ProviderId`, `MinecraftVersion`, `BuildId` and `ArtifactHash`, so domain

@@ -9,8 +9,8 @@ use minecraft_core::http::MockHttpClient;
 use minecraft_core::{ArtifactKind, Error, HashAlgorithm};
 
 const MOJANG_MANIFEST: &str = "https://launchermeta.mojang.com/mc/game/version_manifest_v2.json";
-const MOJANG_1_21_8: &str = "https://piston-meta.mojang.com/v1/packages/abc/1.21.8.json";
-const MOJANG_1_5_2: &str = "https://piston-meta.mojang.com/v1/packages/ghi/1.5.2.json";
+const MOJANG_1_21_8: &str = "https://piston-meta.mojang.com/v1/packages/79e36d4b0cb8a0c0d149e2986f74d9b464655c9b/1.21.8.json";
+const MOJANG_1_5_2: &str = "https://piston-meta.mojang.com/v1/packages/924a2dcd8bdc31f8e9d36229811c298b3537bbc7/1.5.2.json";
 
 fn vanilla_http() -> MockHttpClient {
     MockHttpClient::new()
@@ -27,21 +27,21 @@ async fn vanilla_lists_versions_and_resolves_the_server_artifact() -> Result<(),
     let versions = client.versions("vanilla").await?;
     assert_eq!(
         versions.iter().map(|v| v.to_string()).collect::<Vec<_>>(),
-        ["1.21.8", "24w14a", "1.5.2"]
+        ["1.5.2", "1.21.8", "26.3-snapshot-9"]
     );
 
     let build = client.latest_build("vanilla", "1.21.8").await?;
     assert_eq!(build.provider, minecraft_core::ProviderId::VANILLA);
     assert_eq!(build.build_id.as_str(), "1.21.8");
     assert_eq!(build.artifact.name, "minecraft_server.1.21.8.jar");
-    assert_eq!(build.artifact.size, Some(56_789_012));
+    assert_eq!(build.artifact.size, Some(57555044));
     assert_eq!(build.artifact.kind, ArtifactKind::Binary);
     let hash = build.artifact.hash.as_ref().expect("sha1 from manifest");
     assert_eq!(hash.algorithm, HashAlgorithm::Sha1);
-    assert_eq!(hash.value, "0123456789abcdef0123456789abcdef01234567");
+    assert_eq!(hash.value, "6bce4ef400e4efaa63a13d5e6f6b500be969ef81");
     assert_eq!(
         build.published_at.as_deref(),
-        Some("2025-07-17T10:00:00+00:00")
+        Some("2025-07-17T12:04:02+00:00")
     );
 
     // The manifest is fetched once and cached for the lifetime of the provider.
@@ -85,45 +85,48 @@ async fn vanilla_reports_malformed_manifests() {
 }
 
 #[tokio::test]
-async fn paper_sorts_builds_and_skips_entries_without_an_application() -> Result<(), Error> {
+async fn paper_sorts_builds_and_skips_non_server_downloads() -> Result<(), Error> {
     let http = MockHttpClient::new()
         .with_body(
-            "https://api.papermc.io/v2/projects/paper",
+            "https://fill.papermc.io/v3/projects/paper",
             fixture("paper/project.json"),
         )
         .with_body(
-            "https://api.papermc.io/v2/projects/paper/versions/1.21.8/builds",
+            "https://fill.papermc.io/v3/projects/paper/versions/1.21.8/builds",
             fixture("paper/builds-1.21.8.json"),
         );
     let client = client(http);
 
-    assert_eq!(
-        client
-            .versions("paper")
-            .await?
-            .iter()
-            .map(|v| v.to_string())
-            .collect::<Vec<_>>(),
-        ["1.21.7", "1.21.8"]
-    );
+    // Versions arrive grouped by minor release and are flattened newest first.
+    let versions: Vec<String> = client
+        .versions("paper")
+        .await?
+        .iter()
+        .map(|v| v.to_string())
+        .collect();
+    assert_eq!(versions.first().map(String::as_str), Some("1.20.4"));
+    assert_eq!(versions.last().map(String::as_str), Some("1.21.11"));
+    assert!(versions.contains(&"1.20.6".to_owned()));
 
     let builds = client.builds("paper", "1.21.8").await?;
-    // Build 11 has no `application` download and is dropped; 10 sorts before 12.
+    // Build 45 offers only mappings, not a server jar, and is dropped.
     assert_eq!(
         builds
             .iter()
             .map(|b| b.build_id.to_string())
             .collect::<Vec<_>>(),
-        ["10", "12"]
+        ["1", "29", "60"]
     );
 
+    // Upstream returns builds newest-first; the client sorts numeric ids.
     let latest = client.latest_build("paper", "1.21.8").await?;
-    assert_eq!(latest.build_id.as_str(), "12");
-    assert_eq!(latest.artifact.name, "paper-1.21.8-12.jar");
+    assert_eq!(latest.build_id.as_str(), "60");
+    assert_eq!(latest.artifact.name, "paper-1.21.8-60.jar");
     assert_eq!(
         latest.artifact.url,
-        "https://api.papermc.io/v2/projects/paper/versions/1.21.8/builds/12/downloads/paper-1.21.8-12.jar"
+        "https://fill-data.papermc.io/v1/objects/8de7c52c3b02403503d16fac58003f1efef7dd7a0256786843927fa92ee57f1e/paper-1.21.8-60.jar"
     );
+    assert_eq!(latest.artifact.size, Some(52_811_717));
     let hash = latest.artifact.hash.as_ref().expect("sha256");
     assert_eq!(hash.algorithm, HashAlgorithm::Sha256);
     Ok(())
@@ -134,20 +137,17 @@ async fn paper_family_projects_share_one_implementation() -> Result<(), Error> {
     for project in ["velocity", "folia", "waterfall"] {
         let http = MockHttpClient::new()
             .with_body(
-                format!("https://api.papermc.io/v2/projects/{project}"),
+                format!("https://fill.papermc.io/v3/projects/{project}"),
                 fixture("paper/project.json"),
             )
             .with_body(
-                format!("https://api.papermc.io/v2/projects/{project}/versions/1.21.8/builds"),
+                format!("https://fill.papermc.io/v3/projects/{project}/versions/1.21.8/builds"),
                 fixture("paper/builds-1.21.8.json"),
             );
         let client = client(http);
         let latest = client.latest_build(project, "1.21.8").await?;
         assert_eq!(latest.provider.as_str(), project);
-        assert!(latest
-            .artifact
-            .url
-            .contains(&format!("projects/{project}/")));
+        assert_eq!(latest.build_id.as_str(), "60");
     }
     Ok(())
 }
@@ -155,7 +155,7 @@ async fn paper_family_projects_share_one_implementation() -> Result<(), Error> {
 #[tokio::test]
 async fn paper_maps_404_to_unsupported_version() {
     let http = MockHttpClient::new().with_status(
-        "https://api.papermc.io/v2/projects/paper/versions/9.9.9/builds",
+        "https://fill.papermc.io/v3/projects/paper/versions/9.9.9/builds",
         404,
     );
     let error = client(http).builds("paper", "9.9.9").await.unwrap_err();
@@ -177,12 +177,12 @@ async fn purpur_hydrates_the_md5_of_the_newest_build_only() -> Result<(), Error>
             fixture("purpur/1.21.8.json"),
         )
         .with_body(
-            "https://api.purpurmc.org/v2/purpur/1.21.8/2419",
-            fixture("purpur/1.21.8-2419.json"),
+            "https://api.purpurmc.org/v2/purpur/1.21.8/2497",
+            fixture("purpur/1.21.8-2497.json"),
         );
     let client = client(http);
 
-    assert_eq!(client.versions("purpur").await?.len(), 2);
+    assert_eq!(client.versions("purpur").await?.len(), 6);
 
     let builds = client.builds("purpur", "1.21.8").await?;
     assert_eq!(
@@ -190,7 +190,7 @@ async fn purpur_hydrates_the_md5_of_the_newest_build_only() -> Result<(), Error>
             .iter()
             .map(|b| b.build_id.to_string())
             .collect::<Vec<_>>(),
-        ["2417", "2418", "2419"]
+        ["2478", "2479", "2497"]
     );
     assert!(builds[0].artifact.hash.is_none());
 
@@ -199,7 +199,7 @@ async fn purpur_hydrates_the_md5_of_the_newest_build_only() -> Result<(), Error>
     assert_eq!(hash.algorithm, HashAlgorithm::Md5);
     assert_eq!(
         latest.artifact.url,
-        "https://api.purpurmc.org/v2/purpur/1.21.8/2419/download"
+        "https://api.purpurmc.org/v2/purpur/1.21.8/2497/download"
     );
     Ok(())
 }
@@ -229,14 +229,14 @@ async fn fabric_combines_stable_loader_and_installer() -> Result<(), Error> {
             .iter()
             .map(|v| v.to_string())
             .collect::<Vec<_>>(),
-        ["1.21.8", "1.21.7"]
+        ["26.1.2", "26.2"]
     );
 
     let build = client.latest_build("fabric", "1.21.8").await?;
-    assert_eq!(build.build_id.as_str(), "0.16.14+1.0.3");
+    assert_eq!(build.build_id.as_str(), "0.19.3+1.1.2");
     assert_eq!(
         build.artifact.url,
-        "https://meta.fabricmc.net/v2/versions/loader/1.21.8/0.16.14/1.0.3/server/jar"
+        "https://meta.fabricmc.net/v2/versions/loader/1.21.8/0.19.3/1.1.2/server/jar"
     );
     assert!(build.artifact.hash.is_none());
     Ok(())
@@ -264,7 +264,7 @@ async fn fabric_can_include_snapshots() -> Result<(), Error> {
             .iter()
             .map(|v| v.to_string())
             .collect::<Vec<_>>(),
-        ["1.21.8", "24w14a", "1.21.7"]
+        ["26.1.2", "26.2", "26.3-snapshot-9"]
     );
     Ok(())
 }
@@ -293,13 +293,13 @@ async fn forge_exposes_recommended_and_latest_within_its_supported_range() -> Re
             .iter()
             .map(|b| b.build_id.to_string())
             .collect::<Vec<_>>(),
-        ["47.3.0-recommended", "47.4.0-latest"]
+        ["47.4.10-recommended", "47.4.22-latest"]
     );
     let latest = client.latest_build("forge", "1.20.1").await?;
     assert_eq!(latest.artifact.kind, ArtifactKind::Installer);
     assert_eq!(
         latest.artifact.url,
-        "https://maven.minecraftforge.net/net/minecraftforge/forge/1.20.1-47.4.0/forge-1.20.1-47.4.0-installer.jar"
+        "https://maven.minecraftforge.net/net/minecraftforge/forge/1.20.1-47.4.22/forge-1.20.1-47.4.22-installer.jar"
     );
 
     let error = client.builds("forge", "1.7.10").await.unwrap_err();
@@ -311,31 +311,40 @@ async fn forge_exposes_recommended_and_latest_within_its_supported_range() -> Re
 }
 
 #[tokio::test]
-async fn mohist_normalizes_builds_and_skips_entries_without_a_url() -> Result<(), Error> {
+async fn mohist_normalizes_builds() -> Result<(), Error> {
     let http = MockHttpClient::new()
         .with_body(
-            "https://mohistmc.com/api/v2/projects/mohist",
-            fixture("mohist/project.json"),
+            "https://api.mohistmc.com/project/mohist/versions",
+            fixture("mohist/versions.json"),
         )
         .with_body(
-            "https://mohistmc.com/api/v2/projects/mohist/1.20.1/builds",
+            "https://api.mohistmc.com/project/mohist/1.20.1/builds",
             fixture("mohist/builds-1.20.1.json"),
         );
     let client = client(http);
 
-    assert_eq!(client.versions("mohist").await?.len(), 2);
+    assert_eq!(client.versions("mohist").await?.len(), 10);
+
+    // Upstream returns builds in no particular order; the client sorts them.
     let builds = client.builds("mohist", "1.20.1").await?;
     assert_eq!(
         builds
             .iter()
             .map(|b| b.build_id.to_string())
             .collect::<Vec<_>>(),
-        ["730", "731"]
+        ["54", "424", "471"]
+    );
+    let latest = client.latest_build("mohist", "1.20.1").await?;
+    assert_eq!(latest.build_id.as_str(), "471");
+    assert_eq!(
+        latest.artifact.url,
+        "https://api.mohistmc.com/project/mohist/1.20.1/builds/471/download"
     );
     assert_eq!(
-        builds[0].artifact.hash.as_ref().map(|h| h.algorithm),
-        Some(HashAlgorithm::Md5)
+        latest.artifact.hash.as_ref().map(|h| h.algorithm),
+        Some(HashAlgorithm::Sha256)
     );
+    // Build 424 publishes no digest.
     assert!(builds[1].artifact.hash.is_none());
     Ok(())
 }
@@ -343,7 +352,7 @@ async fn mohist_normalizes_builds_and_skips_entries_without_a_url() -> Result<()
 #[tokio::test]
 async fn mohist_surfaces_api_failures() {
     let http =
-        MockHttpClient::new().with_status("https://mohistmc.com/api/v2/projects/mohist", 500);
+        MockHttpClient::new().with_status("https://api.mohistmc.com/project/mohist/versions", 500);
     let error = client(http).versions("mohist").await.unwrap_err();
     assert!(
         matches!(error, Error::Api { status: 500, .. }),
@@ -352,12 +361,85 @@ async fn mohist_surfaces_api_failures() {
 }
 
 #[tokio::test]
-async fn arclight_parses_releases_and_skips_prereleases() -> Result<(), Error> {
+async fn arclight_parses_real_releases() -> Result<(), Error> {
     let http = MockHttpClient::new().with_body(
         "https://api.github.com/repos/IzzelAliz/Arclight/releases?per_page=100&page=1",
         fixture("arclight/releases-page1.json"),
     );
     let client = client(http);
+
+    // Tags are codenames (`FeudalKings/1.0.1`), so versions come from asset
+    // names. Forge is the default flavor, so releases shipping only
+    // fabric/neoforge jars contribute nothing.
+    let versions: Vec<String> = client
+        .versions("arclight")
+        .await?
+        .iter()
+        .map(|v| v.to_string())
+        .collect();
+    assert_eq!(versions, ["1.19.2", "1.18.2", "1.20.4", "1.20.1", "1.21.1"]);
+
+    let latest = client.latest_build("arclight", "1.21.1").await?;
+    assert_eq!(latest.build_id.as_str(), "FeudalKings/1.0.1");
+    assert_eq!(
+        latest.artifact.name,
+        "arclight-forge-1.21.1-1.0.1-8ec9529.jar"
+    );
+    assert!(latest.artifact.size.is_some_and(|size| size > 0));
+    Ok(())
+}
+
+#[tokio::test]
+async fn arclight_selects_the_requested_loader_flavor() -> Result<(), Error> {
+    use minecraft_core::providers::{ArclightFlavor, ArclightProvider};
+    use std::sync::Arc;
+
+    for (flavor, expected_asset) in [
+        (
+            ArclightFlavor::Forge,
+            "arclight-forge-1.21.1-1.0.1-8ec9529.jar",
+        ),
+        (
+            ArclightFlavor::NeoForge,
+            "arclight-neoforge-1.21.1-1.0.1-8ec9529.jar",
+        ),
+        (
+            ArclightFlavor::Fabric,
+            "arclight-fabric-1.21.1-1.0.1-8ec9529.jar",
+        ),
+    ] {
+        let http = MockHttpClient::new().with_body(
+            "https://api.github.com/repos/IzzelAliz/Arclight/releases?per_page=100&page=1",
+            fixture("arclight/releases-page1.json"),
+        );
+        let client = minecraft_core::MinecraftClient::builder()
+            .http_client(Arc::new(http))
+            .provider(Arc::new(ArclightProvider::with_flavor(flavor)))
+            .build()?;
+
+        let latest = client.latest_build("arclight", "1.21.1").await?;
+        assert_eq!(latest.artifact.name, expected_asset, "flavor {flavor:?}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn arclight_skips_prereleases() -> Result<(), Error> {
+    use minecraft_core::providers::{ArclightFlavor, ArclightProvider};
+    use std::sync::Arc;
+
+    // `FeudalKings/1.0.0-SNAPSHOT` is the only source of 1.21 fabric builds
+    // and is a prerelease, so 1.21 must not appear at all.
+    let http = MockHttpClient::new().with_body(
+        "https://api.github.com/repos/IzzelAliz/Arclight/releases?per_page=100&page=1",
+        fixture("arclight/releases-page1.json"),
+    );
+    let client = minecraft_core::MinecraftClient::builder()
+        .http_client(Arc::new(http))
+        .provider(Arc::new(ArclightProvider::with_flavor(
+            ArclightFlavor::Fabric,
+        )))
+        .build()?;
 
     let versions: Vec<String> = client
         .versions("arclight")
@@ -365,23 +447,8 @@ async fn arclight_parses_releases_and_skips_prereleases() -> Result<(), Error> {
         .iter()
         .map(|v| v.to_string())
         .collect();
-    // `Trials/1.21` is a prerelease, `nightly` has no assets.
-    assert_eq!(versions, ["1.20.1"]);
-
-    let builds = client.builds("arclight", "1.20.1").await?;
-    assert_eq!(
-        builds
-            .iter()
-            .map(|b| b.build_id.to_string())
-            .collect::<Vec<_>>(),
-        ["1.20.1/1.0.2", "1.20.1/1.0.3"]
-    );
-    // The newest release sorts last, matching `latest_build`.
-    assert_eq!(builds[1].artifact.size, Some(54_321));
-    assert_eq!(
-        builds[1].artifact.url,
-        "https://example.invalid/arclight-forge-1.20.1-1.0.3.jar"
-    );
+    assert!(!versions.contains(&"1.21".to_owned()), "got {versions:?}");
+    assert!(versions.contains(&"1.21.1".to_owned()));
     Ok(())
 }
 

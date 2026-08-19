@@ -1,1 +1,12 @@
-{ "project": "purpur", "version": "1.21.8", "builds": { "latest": "2419", "all": ["2417", "2418", "2419"] } }
+{
+  "project": "purpur",
+  "version": "1.21.8",
+  "builds": {
+    "latest": "2497",
+    "all": [
+      "2478",
+      "2479",
+      "2497"
+    ]
+  }
+}

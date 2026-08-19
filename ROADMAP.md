@@ -41,7 +41,7 @@ their acceptance criteria (`cargo fmt --check`, `cargo clippy --all-targets
 
 * [x] Vanilla (manifest caching, SHA-1, size).
 * [x] Paper family: `paper`, `velocity`, `folia`, `waterfall` from one
-  implementation, SHA-256, explicit sorting.
+  implementation on the Fill v3 API, SHA-256, size, explicit sorting.
 * [x] Purpur — see TODO below on per-build digests.
 * [x] Fabric, with the loader/installer pair modelled as `FabricBuildId`
   (`<loader>+<installer>`) instead of pretending the loader version is a build.
@@ -49,8 +49,9 @@ their acceptance criteria (`cargo fmt --check`, `cargo clippy --all-targets
   to snapshots (a deliberate difference from the TypeScript library).
 * [x] Forge, restricted to Minecraft 1.12+ with the range documented in the
   module and README rather than silently constructing URLs.
-* [x] Mohist (skips builds without a download URL).
-* [x] Arclight: rate limiting is always an error, never partial results.
+* [x] Mohist on `api.mohistmc.com`, SHA-256 where published.
+* [x] Arclight: per-loader flavor selection (Forge default), codename-tag
+  handling, rate limiting is always an error, never partial results.
 * [x] Arclight: pure tag/asset parsers (`minecraft_version_from_asset`,
   `minecraft_version_from_tag`, `select_server_asset`), prerelease exclusion,
   pagination and GitHub rate-limit reporting.
@@ -70,7 +71,16 @@ their acceptance criteria (`cargo fmt --check`, `cargo clippy --all-targets
   (size-based reuse, never hashing).
 * [x] Progress callback; no printing from library code.
 
-## M6 — Parity
+## M6 — Live verification
+
+* [x] Every fixture captured verbatim from the live upstream API.
+* [x] `cargo run --example smoke` resolves the newest build of all ten
+  providers against real endpoints.
+* [x] End-to-end download verified against a real 52 MB Paper artifact
+  (digest matched; second run reused the file).
+* [ ] Periodic upstream-drift check in CI (a scheduled job running `smoke`).
+
+## M6b — Parity
 
 * [x] Normalized-output matrix over every provider in
   `tests/fixtures/compatibility.json`, regenerated with
@@ -101,10 +111,14 @@ their acceptance criteria (`cargo fmt --check`, `cargo clippy --all-targets
 * **Purpur timestamps.** `timestamp` is epoch milliseconds, not RFC 3339, and
   is currently passed through as a decimal string in `published_at`. Decide on
   a typed timestamp before 1.0.
-* **Mohist API shape.** Fields are modelled leniently (`serde(default)`)
-  because the upstream payload is undocumented; builds without a `url` are
-  skipped rather than reconstructed. Fixture:
-  `tests/fixtures/mohist/builds-1.20.1.json` includes such a build.
+* **Mohist API stability.** `api.mohistmc.com` intermittently answers HTTP 500
+  and its endpoints are undocumented (they were recovered from the official
+  download page's JavaScript). Fields are modelled leniently; the
+  `builds-1.20.1.json` fixture includes a build with no digest.
+* **Upstream drift is the main risk to this crate.** The Paper v2 sunset broke
+  four providers silently as far as the fixture suite was concerned, because
+  fixtures cannot detect an endpoint disappearing. The scheduled `smoke` job in
+  M6 is the mitigation.
 * **Forge digests.** Forge publishes `.sha1` sidecar files rather than digests
   in `promotions_slim.json`, so Forge builds carry no hash. Fetching sidecars
   is a candidate for M8.

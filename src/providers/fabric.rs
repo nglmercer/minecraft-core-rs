@@ -132,8 +132,10 @@ impl Provider for FabricProvider {
     async fn versions(&self, ctx: &ProviderContext) -> Result<Vec<MinecraftVersion>> {
         let url = format!("{META_ROOT}/game");
         let games: Vec<GameVersion> = get_json(ctx.http(), &url).await?;
+        // Fabric meta lists newest first; the trait contract is oldest first.
         games
             .into_iter()
+            .rev()
             .filter(|g| self.include_snapshots || g.stable)
             .map(|g| MinecraftVersion::new(g.version))
             .collect()

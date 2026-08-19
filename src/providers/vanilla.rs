@@ -87,8 +87,10 @@ impl Provider for VanillaProvider {
 
     async fn versions(&self, ctx: &ProviderContext) -> Result<Vec<MinecraftVersion>> {
         let manifest = self.manifest(ctx).await?;
+        // Mojang lists newest first; the trait contract is oldest first.
         manifest
             .iter()
+            .rev()
             .map(|entry| MinecraftVersion::new(entry.id.clone()))
             .collect()
     }
